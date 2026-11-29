@@ -821,7 +821,7 @@ function renderBody(){
     rows = pinned.concat(unpinned);
   }
   const rowsHtml=rows.map(r=>{
-    if(r.error) return '<tr><td>'+esc(r.code)+'</td><td colspan="14" style="text-align:left;color:var(--muted)">'+esc(r.name)+' — '+esc(r.error)+'</td></tr>';
+    if(r.error) return '<tr><td>'+esc(r.code)+'</td><td colspan="15" style="text-align:left;color:var(--muted)">'+esc(r.name)+' — '+esc(r.error)+'</td></tr>';
     const st=r.subscribe_status||''; const stCol=STATUS_COLORS[st]||'#8c8c8c';
     const limitTxt = r.purchase_limit!=null ? esc(r.purchase_limit+'元') : '—';
     const sigC = r.signal_cls==='premium'?'pos':(r.signal_cls==='discount'?'neg':((r.signal_cls==='premium_lock'||r.signal_cls==='discount_lock')?'lock':''));
@@ -1460,7 +1460,11 @@ self.addEventListener('fetch',e=>{
 
 
 PAGE_XLJ_HTML = r"""<!DOCTYPE html><html lang="zh-CN" data-theme="dark"><head><meta charset="utf-8"><script>(function(){try{var h=new Date().getHours(),t=localStorage.getItem("arb_theme")||((h>=18||h<6)?"dark":"light");document.documentElement.setAttribute("data-theme",t);}catch(e){}})();</script>
-<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#0d1117">
+<link rel="manifest" href="/manifest.json">
+<link rel="apple-touch-icon" href="/icon-192.png">
+<link rel="icon" href="/icon.svg" type="image/svg+xml">
 <title>寻龙诀 · CANSLIM 选股系统</title>
 <style>""" + COMMON_CSS + r"""
 /* ===== 寻龙诀专属 ===== */
@@ -1565,7 +1569,7 @@ PAGE_XLJ_HTML = r"""<!DOCTYPE html><html lang="zh-CN" data-theme="dark"><head><m
 <a class="navlink active" href="/xlj">寻龙诀</a>
 <a class="navlink" href="/cb">可转债</a><a class="navlink" href="/watch">自选池</a>
 <span class="navspacer"></span>
-<button class="theme-mini" onclick="toggleTheme()" id="themeBtn"><span id="themeIcon">&#127769;</span></button>
+<button class="theme-mini" onclick="toggleTheme()" id="themeBtn" title="切换主题"><span id="themeIcon">🌙</span></button>
 </div>
 <div class="wrap">
 <div class="topbar">
@@ -1634,7 +1638,9 @@ PAGE_XLJ_HTML = r"""<!DOCTYPE html><html lang="zh-CN" data-theme="dark"><head><m
 <div class="detail-overlay" id="xljDetail"><div class="detail-box" id="xljDetailBox"></div></div>
 <script>
 var D=null,sortKey="score_total",sortDir=-1;
-function toggleTheme(){var t=document.documentElement.getAttribute("data-theme");t=(t==="dark")?"light":"dark";document.documentElement.setAttribute("data-theme",t);document.getElementById("themeBtn").innerHTML=(t==="light")?"&#9728;&#65039;":"&#127769;";try{localStorage.setItem("arb_theme",t)}catch(e){}}
+function _syncThemeIcon(){var t=document.documentElement.getAttribute("data-theme");var b=document.getElementById("themeBtn");if(b)b.innerHTML=(t==="light")?"☀️":"🌙";}
+function toggleTheme(){var t=document.documentElement.getAttribute("data-theme");t=(t==="dark")?"light":"dark";document.documentElement.setAttribute("data-theme",t);_syncThemeIcon();try{localStorage.setItem("arb_theme",t)}catch(e){}}
+_syncThemeIcon();
 function fmt(v,d){if(v===null||v===undefined)return"—";return d?v.toFixed(d):v}
 function rpsMax(s){return Math.max(s.rps50||0,s.rps120||0,s.rps250||0)}
 function rpsCls(v){return v>=90?"rps-h":(v>=80?"rps-m":"rps-l")}

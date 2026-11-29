@@ -643,6 +643,7 @@
         });
         if (cnt > 0) {
           saveEtfs(); applyFilters(); computeStats();
+          if (j.date) document.getElementById('dataDate').textContent = j.date;
           setLastUpdate('已载入模型快照 ' + (j.date || '') + ' ' + (j.ts || '').slice(11) + ' · ' + cnt + ' 只', false);
           return true;
         }
@@ -669,6 +670,7 @@
         });
         if (cnt > 0) {
           saveEtfs(); applyFilters(); computeStats();
+          if (j.date) document.getElementById('dataDate').textContent = j.date;
           setLastUpdate('已载入收盘快照 ' + (j.date || '') + ' ' + (j.ts || '').slice(11) + ' · ' + cnt + ' 只', false);
           return true;
         }
@@ -1081,7 +1083,22 @@
       try {
         const data = JSON.parse(document.getElementById('ioText').value.trim());
         if (!Array.isArray(data) || data.length === 0) throw new Error('数据格式错误');
-        etfs = data;
+        // 规范化：缺失字段补默认值，避免后续 toFixed 抛错导致表格中断
+        const num=(v,d)=> (v!=null && isFinite(v)) ? Number(v) : d;
+        etfs = data.filter(e => e && e.code).map(e => ({
+          ...e,
+          change: num(e.change, 0),
+          pe: num(e.pe, 0),
+          changePrice: (e.changePrice!=null && isFinite(e.changePrice)) ? Number(e.changePrice) : null,
+          ma5: num(e.ma5, 0),
+          ma20: (e.ma20!=null && isFinite(e.ma20)) ? Number(e.ma20) : null,
+          dev: num(e.dev, 0),
+          volRatio: num(e.volRatio, 0),
+          name: e.name || plainCode(e.code),
+          status: e.status || '—',
+          signal: e.signal || '—',
+          trend: e.trend || '—'
+        }));
         saveEtfs();
         applyFilters();
         computeStats();
@@ -1188,7 +1205,7 @@
     markSortHead();   // 默认按偏离度(dev)降序，先标记表头箭头
     applyFilters();
     computeStats();
-    document.getElementById('dataDate').textContent = new Date().toISOString().slice(0, 10);
+    // 日期由数据文件(j.date)回填；加载失败时保留 HTML 预设的真实快照日期，不伪装成今天
     loadModel().then(ok => { if (!ok) loadSnapshot(); }); // 优先全模型快照，失败兜底涨幅快照
 
     // 解释卡片折叠

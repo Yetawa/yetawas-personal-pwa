@@ -642,7 +642,7 @@ document.getElementById('impFile').addEventListener('change',function(ev){
       var added=0;
       arr.forEach(function(x){
         if(x&&x.code&&/^\d{6}$/.test(String(x.code))&&!cur.some(function(c){return c.code===String(x.code);})){
-          cur.push({code:String(x.code), name:trimName(x.name||'',15), date:x.date||todayStr(), wlprice:(x.price!=null&&!isNaN(x.price))?Number(x.price):null});
+          cur.push({code:String(x.code), name:trimName(x.name||'',15), date:x.date||todayStr(), wlprice:(x.wlprice!=null&&!isNaN(x.wlprice))?Number(x.wlprice):null});
           added++;
         }
       });

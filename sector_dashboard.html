@@ -62,13 +62,16 @@ header{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:14p
 @media(max-width:760px){.cols-2,.cols-3{grid-template-columns:1fr}}
 
 /* index chips */
-.idx-row{display:grid;grid-template-columns:repeat(6,1fr);gap:10px}
+.idx-row{display:grid;grid-template-columns:repeat(5,1fr);gap:10px}
+@media(max-width:1000px){.idx-row{grid-template-columns:repeat(4,1fr)}}
 @media(max-width:860px){.idx-row{grid-template-columns:repeat(3,1fr)}}
-@media(max-width:460px){.idx-row{grid-template-columns:repeat(2,1fr)}}
-.idx{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:10px 12px}
-.idx .n{font-size:12px;color:var(--txt2)}
-.idx .v{font-size:17px;font-weight:800;margin-top:2px}
-.idx .c{font-size:12px;font-weight:700}
+@media(max-width:460px){.idx-row{grid-template-columns:repeat(3,1fr);gap:7px}}
+.idx{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:10px 12px;transition:background .3s}
+.idx .n{font-size:12px;color:var(--txt2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.idx .v{font-size:17px;font-weight:800;margin-top:2px;font-variant-numeric:tabular-nums}
+.idx .c{font-size:12px;font-weight:700;font-variant-numeric:tabular-nums}
+@media(max-width:460px){.idx{padding:8px 9px}.idx .n{font-size:11px}.idx .v{font-size:15px}.idx .c{font-size:11px}}
+.idx-live{font-size:10px;color:var(--accent);font-weight:700;margin-left:6px}
 
 /* date selector */
 .dates{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:6px}
@@ -92,7 +95,8 @@ header{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:14p
 
 /* flow bars */
 .flow{display:flex;flex-direction:column;gap:5px}
-.frow{display:grid;grid-template-columns:84px 1fr 74px;align-items:center;gap:8px}
+.frow{display:grid;grid-template-columns:78px 1fr 68px 64px;align-items:center;gap:8px}
+@media(max-width:620px){.frow{grid-template-columns:68px 1fr 62px 52px;gap:5px}}
 .fname{font-size:12.5px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .ftrack{position:relative;height:18px;background:var(--card2);border-radius:6px}
 .ftrack::before{content:"";position:absolute;left:50%;top:0;bottom:0;width:1px;background:var(--line)}
@@ -308,7 +312,7 @@ tr:hover td{background:var(--card2)}
 
   <!-- 大盘概览 -->
   <div class="sect">
-    <div class="sect-h"><h2>① 大盘概览</h2><span class="tag" id="idxTag">— 收盘 · 东方财富</span></div>
+    <div class="sect-h"><h2>① 大盘概览</h2><span class="tag" id="idxTag">— 腾讯行情 · 按涨幅排序</span></div>
     <div class="idx-row" id="idxRow"></div>
   </div>
 
@@ -430,17 +434,111 @@ function fmtChg(c){ if(c===null||c===undefined) return "—"; return (c>=0?"+":"
 function fmtMain(m){ if(m===null||m===undefined) return "—"; return (m>=0?"+":"")+m.toFixed(1)+"亿"; }
 function cls(c,suffix){ if(c===null||c===undefined) return ""; return c>=0?(suffix||"up"):(suffix||"down"); }
 
-/* 大盘概览 */
+/* ============ 大盘概览：15指数实时行情（腾讯行情，按涨幅排序） ============
+   数据源：腾讯股票行情 qt.gtimg.cn，返回 JS 变量赋值（v_代码="..."），
+   用 <script> 标签注入可绕过跨域，且支持 GBK。标准行情用 ~ 分隔，
+   外盘期货(hf_)用逗号分隔。字段：标准[3]现价 [4]昨收 [32]涨跌幅；外盘[0]现价 [1]涨跌幅 [13]名称。
+   失败时回退到内置兜底快照，保证不白屏。 */
+const TX_IDX = [
+  {n:"科创50",   c:"sh588000", f:3},
+  {n:"创业板",   c:"sz159915", f:3},
+  {n:"中证1000", c:"sh512100", f:3},
+  {n:"中证500",  c:"sh510500", f:3},
+  {n:"恒生科技", c:"sh513180", f:3},
+  {n:"韩国ETF",  c:"usEWY",    f:2},
+  {n:"沪深300",  c:"sh510300", f:3},
+  {n:"上证50",   c:"sh510050", f:3},
+  {n:"日经ETF",  c:"sh513520", f:3},
+  {n:"迷你黄金", c:"hf_GC",    f:2},
+  {n:"纳指100",  c:"usNDX",    f:2},
+  {n:"黄金",     c:"sh518880", f:3},
+  {n:"标普500",  c:"usINX",    f:2},
+  {n:"标普油气", c:"sz159518", f:3},
+  {n:"布油连续", c:"hf_OIL",   f:2}
+];
+/* 兜底快照（2026-11-27 收盘，腾讯行情），仅在接口不可达时显示 */
+const TX_FALLBACK = {
+  sh588000:[1.447,17.36], sz159915:[2.471,11.46], sh512100:[2.464,9.56],
+  sh510500:[6.404,8.76],  sh513180:[0.454,5.58],  usEWY:[135.86,5.16],
+  sh510300:[4.162,5.13],  sh510050:[2.962,3.42],  sh513520:[2.002,3.41],
+  hf_GC:[3684.27,3.36],   usNDX:[26726.39,2.61],  sh518880:[7.441,2.35],
+  usINX:[7297.49,1.60],   sz159518:[1.150,0.61],  hf_OIL:[90.79,-1.06]
+};
+let _txQuotes = null;      // 当前腾讯行情 {code:{v,chg,t}}
+let _txTimer = null;       // 轮询句柄
+
+/* 解析单行腾讯行情字符串 -> {v,chg} */
+function _parseTxQuote(code, raw){
+  if(!raw) return null;
+  let v, chg;
+  if(code.indexOf("hf_")===0){
+    // 外盘期货：v_hf_GC="现价,涨跌幅,买价,卖价,最高,最低,时间,昨收,开盘,...,日期,名称"
+    const a=raw.split(",");
+    v=parseFloat(a[0]); chg=parseFloat(a[1]);
+  } else {
+    // 标准行情：v_sh588000="1~名称~代码~现价~昨收~...~涨跌额~涨跌幅~..."
+    const a=raw.split("~");
+    v=parseFloat(a[3]); chg=parseFloat(a[32]);
+  }
+  if(!isFinite(v) || !isFinite(chg)) return null;
+  return {v, chg};
+}
+
+/* 通过 script 注入拉取腾讯行情（异步，完成后回调） */
+function loadTxQuotes(cb){
+  const codes = TX_IDX.map(x=>x.c).join(",");
+  const s = document.createElement("script");
+  s.charset = "GBK";
+  s.src = "https://qt.gtimg.cn/q=" + codes + "&_=" + Date.now();
+  let done = false;
+  const finish = (ok)=>{ if(done) return; done=true; try{s.remove();}catch(e){} cb && cb(ok); };
+  const timer = setTimeout(()=>finish(false), 8000); // 8秒超时
+  s.onload = function(){
+    clearTimeout(timer);
+    const out={};
+    TX_IDX.forEach(x=>{
+      const raw = (typeof window["v_"+x.c]!=="undefined") ? window["v_"+x.c] : "";
+      const q = _parseTxQuote(x.c, raw);
+      if(q) out[x.c]=q;
+    });
+    if(Object.keys(out).length >= 8){ _txQuotes=out; finish(true); }
+    else finish(false);
+  };
+  s.onerror = function(){ clearTimeout(timer); finish(false); };
+  document.head.appendChild(s);
+}
+
+/* 渲染大盘概览（按涨幅从高到低排序） */
 function renderIdx(){
-  if(!D || !D.indices){ $("#idxRow").innerHTML="<div class='src-note'>指数快照暂缺</div>"; return; }
-  const order=["上证指数","深证成指","创业板指","沪深300","科创50","北证50"];
-  $("#idxRow").innerHTML = order.map(n=>{
-    const [v,c]=D.indices[n];
-    // 涨=浅红背景、跌=浅绿背景（与热力图配色一致）
-    const bg = c>=0 ? "var(--upbg)" : "var(--downbg)";
-    return `<div class="idx" style="background:${bg}"><div class="n">${n}</div><div class="v">${v.toLocaleString()}</div>
-      <div class="c ${cls(c)}">${fmtChg(c)}</div></div>`;
+  const row=$("#idxRow");
+  if(!row) return;
+  const src = _txQuotes || TX_FALLBACK;
+  const live = !!_txQuotes;
+  const list = TX_IDX.map(x=>{
+    const q = src[x.c] || TX_FALLBACK[x.c] || {};
+    const v = Array.isArray(q) ? q[0] : q.v;
+    const c = Array.isArray(q) ? q[1] : q.chg;
+    return {n:x.n, v:(v===undefined?null:v), c:(c===undefined?null:c), f:x.f};
+  });
+  // 按涨幅从高到低排序，缺值排末尾
+  list.sort((a,b)=>(b.c===null?-1e9:b.c)-(a.c===null?-1e9:a.c));
+  row.innerHTML = list.map(x=>{
+    const bg = (x.c>=0) ? "var(--upbg)" : "var(--downbg)";
+    const val = (x.v===null||x.v===undefined) ? "—"
+      : (x.v>=10000 ? x.v.toLocaleString("en-US",{maximumFractionDigits:0}) : x.v.toFixed(x.f));
+    return `<div class="idx" style="background:${bg}"><div class="n">${x.n}</div><div class="v">${val}</div>`
+      + `<div class="c ${cls(x.c)}">${fmtChg(x.c)}</div></div>`;
   }).join("");
+  const tag=$("#idxTag");
+  if(tag) tag.textContent = (live?"● 实时 · ":"— ") + "腾讯行情 · 按涨幅排序";
+}
+
+/* 启动腾讯行情轮询（仅在页面存在概览区时） */
+function startTxPolling(){
+  const tick=()=>loadTxQuotes(ok=>{ renderIdx(); });
+  tick();
+  if(_txTimer) clearInterval(_txTimer);
+  _txTimer = setInterval(tick, 30000); // 30秒刷新，盘中实时、盘后为收盘价
 }
 
 /* 吸顶迷你摘要条（下滑时常驻，便于快速抓取当日要点） */
@@ -583,12 +681,17 @@ function renderDay(){
     if(c===null){ bg="var(--card2)"; txtCol="var(--txt2)"; bdCol="var(--line)"; }
     else {
       const up = c>=0;
-      const inten = Math.min(0.92, Math.abs(c)/maxAbs*0.82 + 0.16);
-      txtCol = inten>=0.5 ? "#ffffff" : (up?"var(--up)":"var(--down)");
+      const isLight = document.documentElement.getAttribute('data-theme')==='light';
+      // 浅色主题若用高浓度色块+白字，对比度仅约2.3:1不可读；改为低浓度底+深色字
+      const inten = isLight
+        ? Math.min(0.40, Math.abs(c)/maxAbs*0.34 + 0.10)
+        : Math.min(0.92, Math.abs(c)/maxAbs*0.82 + 0.16);
+      txtCol = isLight ? "var(--txt)" : (inten>=0.5 ? "#ffffff" : (up?"var(--up)":"var(--down)"));
       bdCol = up?"var(--up)":"var(--down)";
       bg = up ? `rgba(var(--up-rgb),${inten.toFixed(3)})` : `rgba(var(--down-rgb),${inten.toFixed(3)})`;
     }
-    const white = (c!==null && (Math.min(0.92, Math.abs(c)/maxAbs*0.82 + 0.16)>=0.5));
+    const isLightNow = document.documentElement.getAttribute('data-theme')==='light';
+    const white = !isLightNow && (c!==null && (Math.min(0.92, Math.abs(c)/maxAbs*0.82 + 0.16)>=0.5));
     const mCol = m===null?"var(--txt3)":(white?"#ffffff":(m>=0?"var(--up)":"var(--down)"));
     const tag = rotationTag(n, days5);
     const tagHtml = tag ? `<div class="rtag rtag-${tag.k}">${tag.t}</div>` : "";
@@ -981,7 +1084,7 @@ function updateFreshFlag(){
   } else { el.innerHTML=""; el.style.display="none"; }
 }
 function fillDateTags(){
-  $("#idxTag").textContent = D.today.slice(5)+" 收盘 · 东方财富";
+  // 大盘概览标签由 renderIdx 按数据源动态维护，这里不再覆盖
   $("#styleTag").textContent = D.today.slice(5)+" 收盘 · 巨潮风格指数";
 }
 /* 渲染整体包裹：任一子模块缺字段也不致整页崩溃（缺的字段由内置兜底补齐） */
@@ -1015,11 +1118,13 @@ function safeRender(){
   }
   curDay = D.today;
   safeRender();
+  startTxPolling();   // 大盘概览：腾讯行情15指数实时拉取 + 按涨幅排序
   bindMetricBar();
   bindStyleRange();
   // 快照新鲜度提示（告警前缀由全局 updateFreshFlag 动态维护，实时刷新成功后会自动消除）
   $("#snapNote").innerHTML = `<div id="freshFlag" style="color:var(--gold);font-weight:700;margin-bottom:6px;display:none"></div>`
     + `提示：本页数据为每日收盘后自动生成的快照（由 /sector_data.json 提供，自动日更）。`
+    + `<br>· <b>大盘概览</b>走腾讯行情实时接口（qt.gtimg.cn，每30秒自动刷新，按涨幅排序）；网络不可达时显示内置收盘快照。`
     + `<br>· <b>可实时刷新</b>（点右上角 ⟳）：资金主线 / 行业涨跌热力 / 资金净流入 —— 走 /api/sector_live（仅本地或国内网络可连通东方财富）。`
     + `<br>· <b>日更快照</b>（不随手动刷新变化）：风格轮动强弱、北向资金、两融余额、指数强弱 —— 数据日内不变，次日收盘后自动更新。`
     + `<br>当前展示 <b>(<span id="snapToday">${D.today}</span>)</b> 快照（数据生成于 ${D.generatedAt||'—'}）。线上 onrender 节点无法连通东财，实时刷新需在本地 localhost:8000 环境使用。`;
