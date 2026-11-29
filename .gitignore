@@ -30,3 +30,10 @@ fund_arb_cache_api.json
 fund_arb_cache_api.json.tmp
 fund_arb_cache_data.json
 fund_arb_cache_data.json.tmp
+fund_arb_cache_top.json
+cb_cache.json
+pivot_cache.json
+sina_futures_cache.json
+
+# 旧版/无引用的清单与快照（PWA 统一用 manifest.json；缓存统一用 *_snapshot.json 兜底）
+manifest.webmanifest

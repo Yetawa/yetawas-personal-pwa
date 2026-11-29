@@ -533,12 +533,23 @@ function renderIdx(){
   if(tag) tag.textContent = (live?"● 实时 · ":"— ") + "腾讯行情 · 按涨幅排序";
 }
 
-/* 启动腾讯行情轮询（仅在页面存在概览区时） */
+/* 启动腾讯行情轮询（仅在页面存在概览区时）
+   频率策略：交易时段每 60 秒一次（降低频率避免腾讯限流）；非交易时段仅加载一次收盘价，不轮询。
+   腾讯 qt.gtimg.cn 为公开行情接口，建议调用间隔 >=100ms、避免高频；60 秒/次对单用户足够安全。 */
 function startTxPolling(){
   const tick=()=>loadTxQuotes(ok=>{ renderIdx(); });
-  tick();
-  if(_txTimer) clearInterval(_txTimer);
-  _txTimer = setInterval(tick, 30000); // 30秒刷新，盘中实时、盘后为收盘价
+  tick(); // 首屏立即加载一次（盘中或盘后都能看到当前/收盘价）
+  if(_txTimer){ clearInterval(_txTimer); _txTimer=null; }
+  if(typeof _inTrading === "function" && _inTrading()){
+    _txTimer = setInterval(()=>{ 
+      if(typeof _inTrading === "function" && !_inTrading()){
+        // 盘中跨入收盘：停掉轮询，保留最后一次渲染
+        if(_txTimer){ clearInterval(_txTimer); _txTimer=null; }
+        return;
+      }
+      tick();
+    }, 60000); // 交易时段 60 秒刷新（原 30 秒，降低频率防限流）
+  }
 }
 
 /* 吸顶迷你摘要条（下滑时常驻，便于快速抓取当日要点） */
