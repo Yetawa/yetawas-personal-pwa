@@ -1,0 +1,134 @@
+<!-- 全站增强：注释一键折叠/展开 + 左右滑动切换标签 -->
+<style id="siteEnhanceStyle">
+  /* 注释折叠：默认折叠，由 html.fold-notes 类控制；保留 .sub 副标题不折叠 */
+  html.fold-notes .note,
+  html.fold-notes .warning-line,
+  html.fold-notes .foot,
+  html.fold-notes .snap-note,
+  html.fold-notes .src-note,
+  html.fold-notes .flow-note,
+  html.fold-notes .vnote,
+  html.fold-notes .xlj-snap-tip,
+  html.fold-notes .h-sub{display:none!important}
+
+  /* 折叠开关按钮：固定在导出条上方，与导出按钮同款配色 */
+  #notesToggle{
+    position:fixed;right:14px;bottom:66px;z-index:2490;
+    background:#161f2c;color:#e6edf7;border:1px solid #1f2d3d;
+    border-radius:8px;padding:8px 12px;font-size:13px;font-weight:600;
+    cursor:pointer;box-shadow:0 2px 10px rgba(0,0,0,.3);
+    font-family:inherit;width:auto;min-width:0;flex:0 0 auto;white-space:nowrap;line-height:1.2
+  }
+  #notesToggle:hover{border-color:#2dd4bf;color:#2dd4bf}
+  #notesToggle.off{opacity:.62}
+  [data-theme="light"] #notesToggle{background:#fffdf8;color:#2a2418;border-color:#e3d9c6;box-shadow:0 2px 10px rgba(120,90,40,.12)}
+  [data-theme="light"] #notesToggle:hover{border-color:#0d9488;color:#0d9488}
+  /* 滑动切换提示气泡 */
+  #swipeToast{
+    position:fixed;left:50%;bottom:74px;transform:translateX(-50%);
+    background:rgba(22,31,44,.94);color:#e6edf7;border:1px solid #1f2d3d;
+    border-radius:20px;padding:7px 16px;font-size:13px;font-weight:600;z-index:2600;
+    opacity:0;pointer-events:none;transition:opacity .18s;white-space:nowrap
+  }
+  [data-theme="light"] #swipeToast{background:rgba(255,253,248,.96);color:#2a2418;border-color:#e3d9c6}
+  #swipeToast.show{opacity:1}
+</style>
+<script>
+(function(){
+  /* ============ 1. 注释一键折叠 / 展开 ============ */
+  var FOLD_SEL='.note,.warning-line,.foot,.snap-note,.src-note,.flow-note,.vnote,.xlj-snap-tip,.h-sub';
+  var KEY='arb_notes_folded';
+  var folded=true;
+  try{var v=localStorage.getItem(KEY);if(v!==null)folded=(v==='1');}catch(e){}
+  function applyFold(){
+    if(folded)document.documentElement.classList.add('fold-notes');
+    else document.documentElement.classList.remove('fold-notes');
+    var b=document.getElementById('notesToggle');
+    if(b){
+      b.textContent=folded?'\u2295 注释':'\u2296 注释';
+      b.title=folded?'点击展开页面注释与说明':'点击折叠页面注释与说明';
+      b.className=folded?'off':'';
+    }
+  }
+  function ensureBtn(){
+    if(document.getElementById('notesToggle'))return;
+    var b=document.createElement('button');b.id='notesToggle';b.type='button';
+    document.body.appendChild(b);
+    b.addEventListener('click',function(){
+      folded=!folded;applyFold();
+      try{localStorage.setItem(KEY,folded?'1':'0');}catch(e){}
+    });
+    applyFold();
+  }
+  applyFold(); // 尽早折叠，避免内容闪烁
+  if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',ensureBtn);
+  else ensureBtn();
+
+  /* ============ 2. 左右滑动 / 键盘切换顶部标签 ============ */
+  var ORDER=['/sector','/yupen','/arb','/ranking','/top','/pivot','/xlj','/cb','/watch'];
+  var NAMES=['行业轮动','鱼盆模型','套利看板','溢价表','LOF','口袋支点','寻龙诀','可转债','自选池'];
+  function norm(p){
+    p=p.replace(/\.html$/,'');
+    if(p==='/'||p==='/index'||p==='/sector_dashboard')p='/sector';
+    if(p==='/fish_basin')p='/yupen';
+    if(p==='/watchlist')p='/watch';
+    return p;
+  }
+  function blocked(node,inX){
+    for(var el=node;el&&el!==document;el=el.parentElement){
+      if(!el.tagName)continue;
+      var t=el.tagName.toLowerCase();
+      if(t==='input'||t==='textarea'||t==='select'||t==='button'||t==='a'||el.getAttribute('contenteditable')==='true')return true;
+      if(el.classList&&(el.classList.contains('detail-overlay')||el.classList.contains('detail-box')||el.classList.contains('tablebox')))return true;
+      if(inX&&el.scrollWidth>el.clientWidth+2){
+        var ov=getComputedStyle(el).overflowX;
+        if(ov==='auto'||ov==='scroll')return true;
+      }
+    }
+    return false;
+  }
+  var sx=0,sy=0,st=0,active=false;
+  document.addEventListener('touchstart',function(e){
+    if(e.touches.length!==1){active=false;return;}
+    if(blocked(e.target,false)){active=false;return;}
+    var ov=document.querySelector('.detail-overlay');
+    if(ov&&getComputedStyle(ov).display!=='none'){active=false;return;}
+    sx=e.touches[0].clientX;sy=e.touches[0].clientY;st=Date.now();active=true;
+  },{passive:true});
+  document.addEventListener('touchend',function(e){
+    if(!active)return;active=false;
+    if(!e.changedTouches||!e.changedTouches.length)return;
+    var dx=e.changedTouches[0].clientX-sx,dy=e.changedTouches[0].clientY-sy,dt=Date.now()-st;
+    if(Math.abs(dx)<60||Math.abs(dx)<Math.abs(dy)*1.5||dt>900)return;
+    if(blocked(e.target,true))return;
+    go(dx<0?1:-1);
+  },{passive:true});
+  document.addEventListener('keydown',function(e){
+    if(e.key!=='ArrowLeft'&&e.key!=='ArrowRight')return;
+    var a=document.activeElement;
+    if(a&&(a.tagName==='INPUT'||a.tagName==='TEXTAREA'||a.tagName==='SELECT'||a.getAttribute('contenteditable')==='true'))return;
+    go(e.key==='ArrowRight'?1:-1);
+  });
+  var ttimer=null;
+  function go(dir){
+    var idx=ORDER.indexOf(norm(location.pathname));
+    if(idx<0)return;
+    var next=idx+dir;
+    if(next<0||next>=ORDER.length)return; // 首尾不循环
+    var toastEl=document.getElementById('swipeToast');
+    if(toastEl){
+      toastEl.textContent=(dir>0?'\u2192 ':'\u2190 ')+NAMES[next];
+      toastEl.classList.add('show');
+      clearTimeout(ttimer);
+      ttimer=setTimeout(function(){toastEl.classList.remove('show');},700);
+    }
+    setTimeout(function(){location.href=ORDER[next];},220);
+  }
+  function ensureToast(){
+    if(document.getElementById('swipeToast'))return;
+    var d=document.createElement('div');d.id='swipeToast';document.body.appendChild(d);
+  }
+  if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',ensureToast);
+  else ensureToast();
+})();
+</script>

@@ -51,6 +51,15 @@ try:
 except Exception:
     EXPORT_BAR_HTML = ""
 
+# 全站增强：注释一键折叠 + 左右滑动切换标签（随 EXPORT_BAR 一起注入所有页面）
+SITE_ENHANCE_HTML = ""
+try:
+    with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "site_enhance.html"), encoding="utf-8") as _se:
+        SITE_ENHANCE_HTML = _se.read()
+        EXPORT_BAR_HTML += SITE_ENHANCE_HTML
+except Exception:
+    pass
+
 
 # 界面版本（用于页面展示与 PWA 缓存区分）
 VERSION = "V1.3"
@@ -4768,7 +4777,7 @@ class Handler(BaseHTTPRequestHandler):
             _fp = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fish_basin.html")
             try:
                 with open(_fp, encoding="utf-8") as _f:
-                    self._send(200, _f.read(), "text/html; charset=utf-8")
+                    self._send(200, _f.read().replace("</body>", SITE_ENHANCE_HTML + "</body>"), "text/html; charset=utf-8")
             except Exception:
                 self._send(404, "Not Found", "text/plain; charset=utf-8")
             return
@@ -4837,7 +4846,7 @@ class Handler(BaseHTTPRequestHandler):
             try:
                 _sp = os.path.join(os.path.dirname(os.path.abspath(__file__)), "sector_dashboard.html")
                 with open(_sp, encoding="utf-8") as _sf:
-                    self._send(200, _sf.read(), "text/html; charset=utf-8")
+                    self._send(200, _sf.read().replace("</body>", SITE_ENHANCE_HTML + "</body>"), "text/html; charset=utf-8")
             except Exception:
                 self._send(404, "Not Found", "text/plain; charset=utf-8")
             return
