@@ -180,7 +180,7 @@ PAGE_HTML = r"""<!DOCTYPE html><html lang="zh-CN" data-theme="dark"><head><meta 
   </div>
 </div>
 
-<div class="tzline">本页所有行情/净值/汇率日期均按当前北京时间 <b id="clock">—</b><span id="btinline"></span></div>
+<div class="tzline">行情/净值/汇率数据日期 <b id="dataDate">—</b><span id="dateNote" style="color:var(--est,#f2a900)"></span>　·　当前北京时间 <b id="clock">—</b>（仅供参考）<span id="btinline"></span></div>
 
 <div id="fund-title" class="fund-title"></div>
 <div class="tablebox" id="tablebox" style="display:none"><table id="tbl"></table></div>
@@ -207,7 +207,8 @@ PAGE_HTML = r"""<!DOCTYPE html><html lang="zh-CN" data-theme="dark"><head><meta 
 <b>说明</b>
 <ul>
   <li><b>官方溢价</b> = (价格 - 净值) / 净值；<b>估值溢价</b> = (价格 - 估算净值) / 估算净值；<b>误差</b> = (估算净值 - 官方净值) / 官方净值。红=溢价/涨，绿=折价/跌。</li>
-  <li>估算净值 = 锚定净值 × (标的_t / 标的_锚) × (汇率_t / 汇率_锚)，w 为仓位系数（按历史回测校准）。QDII 净值 T+1 公布，受时差/汇率/跟踪误差影响，仅供参考，非投资建议。</li>
+  <li>估算净值 = 锚定净值 × (标的_t / 标的_锚) × (汇率_t / 汇率_锚)，w 为仓位系数（按历史回测校准）。QDII 用海外标的+汇率，国内指数 LOF 用跟踪指数日线；<b>无可用代理标的时估算净值显示「—」</b>，该行的估值溢价即官方口径（不再把官方净值冒充估算值）。异常标的比值会被估值护栏拦截，宁缺勿错。</li>
+  <li>QDII 净值 T+1 公布，受时差/汇率/跟踪误差影响；商品型 QDII 与主动管理基金受代理标的限制误差物理上较大，表格「误差」列为历史回测口径，仅供参考，非投资建议。</li>
   <li>申购状态是套利前提：<b>暂停申购</b> 无法做「申购→卖出」；<b>限大额</b> 受每日上限约束。</li>
 </ul>
 </div>
@@ -272,6 +273,12 @@ function render(d){
   document.getElementById('err').textContent = (!d.rows || d.rows.length===0)
     ? '未查询到该基金的行情数据（代码可能非上市基金，或暂无可交易数据）。' : '';
   syncClock(d);
+  // 数据日期取后端给出的真实交易日，而非实时钟；估值行沿用上一交易日时如实标注
+  (function(){
+    let dd = d.data_date || ((d.rows||[]).find(r=>r && r.real_nav!=null)||{}).date || ((d.rows||[])[0]||{}).date || '';
+    let note = (dd && d.rows && d.rows[0] && d.rows[0].date !== dd) ? ' · 估值行沿用最近交易日' : '';
+    setDataDate(dd, note);
+  })();
   // 右侧大标题：基金名称 + 代码
   document.getElementById('fund-title').innerHTML=esc(name)+' <small>'+esc(code)+'</small>';
 
@@ -345,6 +352,8 @@ function render(d){
     return ['平价(观察)',''];
   };
   let rowsHtml=d.rows.map(r=>{
+    // est_valid=false：无可用代理标的，后端回退的是官方净值，不能显示为「已估算」
+    const eu = (r.est_valid===false);
     const navCell = r.real_nav!=null? fmtNum(r.real_nav,4)
         : '<span class="est">'+fmtNum(r.est_nav,4)+'<br><small>净值待公布</small></span>';
     const sigR = r.est_premium!=null? r.est_premium : r.premium;
@@ -354,8 +363,8 @@ function render(d){
       +'<td class="'+cls(r.price_change)+'">'+fmtPct(r.price_change,true)+'</td>'
       +'<td>'+navCell+'</td>'
       +'<td class="'+cls(r.nav_change)+'">'+fmtPct(r.nav_change,true)+'</td>'
-      +'<td>'+fmtNum(r.est_nav,4)+'</td>'
-      +'<td class="'+cls(r.est_premium)+'">'+fmtPct(r.est_premium,true)+'</td>'
+      +'<td>'+(eu?'<span style="color:var(--muted)" title="无可用代理标的，按官方净值计算">—</span>':fmtNum(r.est_nav,4))+'</td>'
+      +'<td class="'+cls(r.est_premium)+'">'+fmtPct(r.est_premium,true)+(eu?'<br><small style="color:var(--muted)">官方口径</small>':(r.est_note?'<br><small style="color:var(--muted)">'+esc(r.est_note)+'</small>':''))+'</td>'
       +'<td class="'+cls(r.nav_err)+'">'+(r.nav_err!=null?fmtPct(r.nav_err,true):'—')+'</td>';
     if(showFx){
       cells += '<td>'+fmtNum(r.fx,4)+'</td>'
@@ -429,26 +438,17 @@ async function loadTopDefault(){
   const input=document.getElementById('code');
   input.value='';
   document.getElementById('loading').style.display='block';
-  document.getElementById('fund-title').innerHTML='正在加载今日溢价排行表榜首基金…';
+  document.getElementById('fund-title').innerHTML='正在读取今日溢价排行榜首基金…';
+  // 轻量接口：服务端只读内存快照，毫秒返回。旧实现拉全量 /api/ranking 找榜首，
+  // 云端冷启动会等 20~120 秒甚至一直转圈；此处再加 6 秒硬超时与固定回退。
   try{
-    const r=await fetch(_BASE+'/api/ranking?threshold=1.5');
+    const ctl=new AbortController();
+    const tm=setTimeout(()=>ctl.abort(),6000);
+    let r;
+    try{ r=await fetch(_BASE+'/api/default_fund?t='+Date.now(),{signal:ctl.signal}); }
+    finally{ clearTimeout(tm); }
     const d=await r.json();
-    if(d.rows && d.rows.length){
-      const rows=d.rows.slice();
-      rows.sort((a,b)=>{
-        if(a.error && !b.error) return 1;
-        if(!a.error && b.error) return -1;
-        const s = statusRankTop(a.subscribe_status) - statusRankTop(b.subscribe_status);
-        if(s!==0) return s;
-        const ap = (a.est_premium!=null? a.est_premium : (a.premium!=null? a.premium : -Infinity));
-        const bp = (b.est_premium!=null? b.est_premium : (b.premium!=null? b.premium : -Infinity));
-        if(ap!==bp) return bp-ap;
-        const at = (a.turnover!=null? a.turnover : -Infinity);
-        const bt = (b.turnover!=null? b.turnover : -Infinity);
-        return bt-at;
-      });
-      if(rows.length) input.value=rows[0].code;
-    }
+    if(d && /^\d{6}$/.test(d.code||'')) input.value=d.code;
   }catch(e){}
   if(!input.value) input.value='162411';
   load();
@@ -465,6 +465,11 @@ function tickClock(){
   el.textContent = now.toLocaleString('zh-CN',{year:'numeric',month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit',hour12:false,timeZone:'Asia/Shanghai'});
 }
 setInterval(tickClock, 1000); tickClock();
+// 数据日期由接口真实交易日驱动，实时钟仅作参考，二者不再混为一谈。
+function setDataDate(ds, note){
+  const el=document.getElementById('dataDate'); if(el) el.textContent=ds||'—';
+  const nt=document.getElementById('dateNote'); if(nt) nt.textContent=note||'';
+}
 // 打开界面：带 ?code= 直接查该基金；否则默认加载 TOP 套利榜第 1 名
 (function(){
   const p=new URLSearchParams(location.search);
@@ -537,6 +542,7 @@ PAGE2_HTML = r"""<!DOCTYPE html><html lang="zh-CN" data-theme="dark"><head><meta
 <div class="topbar">
   <div class="titles">
     <h1>LOF / ETF 基金溢价排行表 <span class="ver">V1.3</span></h1>
+    <div class="sub">默认排序：① 申购状态（限大额申购 → 开放申购 靠前）② 估算溢价由高到低 ③ 成交额由大到小；统计卡片与筛选同样按估算溢价口径。无可用代理标的时估算净值显示「—」，该行按官方净值计算。</div>
   </div>
   <button id="themeBtn" class="theme-mini" onclick="toggleTheme()" title="切换主题"><span id="themeIcon">🌙</span></button>
   <div class="topnav">
@@ -551,7 +557,7 @@ PAGE2_HTML = r"""<!DOCTYPE html><html lang="zh-CN" data-theme="dark"><head><meta
   </div>
 </div>
 
-<div class="tzline">本页所有行情/净值/汇率日期均按当前北京时间 <b id="clock">—</b></div>
+<div class="tzline">行情/净值/汇率数据日期 <b id="dataDate">—</b><span id="dateNote" style="color:var(--est,#f2a900)"></span>　·　当前北京时间 <b id="clock">—</b>（仅供参考）<span id="snapNote" style="color:var(--est,#f2a900)"></span></div>
 
 <div class="tablebox rank-scroll" id="tablebox" style="display:none"><table id="tbl"></table></div>
 <div class="rank-bar" id="rankbar" style="display:none"></div>
@@ -586,7 +592,7 @@ PAGE2_HTML = r"""<!DOCTYPE html><html lang="zh-CN" data-theme="dark"><head><meta
 <b>说明</b>
 <ul>
   <li><b>官方溢价</b> = (价格 - 净值) / 净值；<b>估值溢价</b> = (价格 - 估算净值) / 估算净值。红=溢价，绿=折价。</li>
-  <li>非交易日自动落到最近 &le; 该日的交易日。估算算法与套利看板一致；QDII（原油/黄金/纳指/标普/印度等）按海外标估算，国内基金取最近净值。</li>
+  <li>非交易日自动落到最近 &le; 该日的交易日。估算算法与套利看板一致；QDII 按海外标的+汇率估算，国内指数 LOF 按跟踪指数日线估算，其余无标的基金（主动/混合/FOF）按最近官方净值，表格显示「—」并以「官方口径」标注。</li>
   <li>增删代码后点「查询排行」刷新；「保存设置」可永久记住清单。</li>
 </ul>
 </div>
@@ -743,10 +749,26 @@ function sortRows(key){
   });
   renderBody();
 }
+// 云端以日更快照为可信源：快照日期与请求日期不一致时，页面显式标注，避免把旧数据当今日结果
+function showSnapshotState(meta){
+  var sb=document.getElementById('staleBadge');
+  if(sb){
+    var on=!!(meta&&(meta.stale||meta.snapshot_date));
+    sb.style.display=on?'inline-flex':'none';
+    if(on){
+      var sd=meta&&meta.snapshot_date;
+      sb.innerHTML='<span class="dot"></span>'+(sd?('快照 '+String(sd).slice(5)):'刷新中');
+      sb.title=(meta&&meta.warning)||'当前为最近一次快照';
+    }
+  }
+  var sn=document.getElementById('snapNote');
+  if(sn) sn.textContent=(meta&&meta.warning)?('　·　⚠ '+meta.warning):'';
+}
 function render(meta){
-  document.getElementById('staleBadge').style.display=(meta&&meta.stale)?'inline-flex':'none';
+  showSnapshotState(meta);
   currentMeta=meta; currentThreshold=meta.threshold;
   syncClock(meta);
+  setDataDate(meta.date, meta.snapshot_date ? ' · 快照' : '');
   const rows=currentRows;
   const ok=rows.filter(r=>!r.error);
   const premium=ok.filter(r=>r.premium!=null);
@@ -771,13 +793,16 @@ function renderSummary(){
   const meta=currentMeta; if(!meta) return;
   const rows=currentRows;
   const ok=rows.filter(r=>!r.error);
-  const up=ok.filter(r=>r.premium>meta.threshold).length;
-  const down=ok.filter(r=>r.premium<-meta.threshold).length;
-  const sub=ok.filter(r=>['开放申购','限大额申购'].includes(r.subscribe_status)&&r.premium>meta.threshold).length;
+  // 与默认排序 / 网页3 统一用「估算溢价」口径（缺失才回退官方溢价），
+  // 旧实现统计卡片按官方溢价、表格按估算溢价排序，数字与筛选结果对不上。
+  const est=r=> r.est_premium!=null?r.est_premium:(r.premium!=null?r.premium:null);
+  const up=ok.filter(r=>{const p=est(r);return p!=null&&p>meta.threshold;}).length;
+  const down=ok.filter(r=>{const p=est(r);return p!=null&&p<-meta.threshold;}).length;
+  const sub=ok.filter(r=>['开放申购','限大额申购'].includes(r.subscribe_status)&&est(r)>meta.threshold).length;
   const card=(lbl,val,cls,type)=>'<div class="sitem clickable'+(currentFilter===type?' active':'')+'" onclick="setFilter(\''+type+'\')" title="点击筛选符合条件的基金"><div class="l">'+lbl+'</div><div class="v '+cls+'">'+val+'</div></div>';
   let html=[
-    card('溢价 > '+meta.threshold+'%', up, 'pos', 'premium'),
-    card('折价 < -'+meta.threshold+'%', down, 'neg', 'discount'),
+    card('估算溢价 > '+meta.threshold+'%', up, 'pos', 'premium'),
+    card('估算折价 < -'+meta.threshold+'%', down, 'neg', 'discount'),
     card('可申购套利', sub, '', 'subscribe'),
     '<div class="sitem"><div class="l">数据异常</div><div class="v">'+(rows.length-ok.length)+'</div></div>',
   ];
@@ -789,9 +814,11 @@ function renderSummary(){
 
 function applyFilter(r){
   if(r.error) return false;
-  if(currentFilter==='premium')    return r.premium>currentThreshold;
-  if(currentFilter==='discount')   return r.premium<-currentThreshold;
-  if(currentFilter==='subscribe')  return ['开放申购','限大额申购'].includes(r.subscribe_status) && r.premium>currentThreshold;
+  const est=r.est_premium!=null?r.est_premium:(r.premium!=null?r.premium:null);
+  if(est==null) return false;
+  if(currentFilter==='premium')    return est>currentThreshold;
+  if(currentFilter==='discount')   return est<-currentThreshold;
+  if(currentFilter==='subscribe')  return ['开放申购','限大额申购'].includes(r.subscribe_status) && est>currentThreshold;
   return true;
 }
 
@@ -821,8 +848,9 @@ function renderBody(){
     rows = pinned.concat(unpinned);
   }
   const rowsHtml=rows.map(r=>{
-    if(r.error) return '<tr><td>'+esc(r.code)+'</td><td colspan="15" style="text-align:left;color:var(--muted)">'+esc(r.name)+' — '+esc(r.error)+'</td></tr>';
+    if(r.error) return '<tr><td>'+esc(r.code)+'</td><td colspan="14" style="text-align:left;color:var(--muted)">'+esc(r.name)+' — '+esc(r.error)+'</td></tr>';
     const st=r.subscribe_status||''; const stCol=STATUS_COLORS[st]||'#8c8c8c';
+    const eu=(r.est_valid===false);   // 未估算：显示 —，估值溢价改标「官方口径」
     const limitTxt = r.purchase_limit!=null ? esc(r.purchase_limit+'元') : '—';
     const sigC = r.signal_cls==='premium'?'pos':(r.signal_cls==='discount'?'neg':((r.signal_cls==='premium_lock'||r.signal_cls==='discount_lock')?'lock':''));
     return '<tr>'
@@ -834,8 +862,8 @@ function renderBody(){
       +'<td>'+fmtNum(r.nav,4)+'</td>'
       +'<td>'+esc(r.nav_date||'—')+'</td>'
       +'<td class="'+cls(r.premium)+'">'+fmtPct(r.premium,true)+'</td>'
-      +'<td>'+fmtNum(r.est_nav,4)+'</td>'
-      +'<td class="'+cls(r.est_premium)+'">'+fmtPct(r.est_premium,true)+'</td>'
+      +'<td>'+(eu?'<span style="color:var(--muted)" title="无可用代理标的，按官方净值计算">—</span>':fmtNum(r.est_nav,4))+'</td>'
+      +'<td class="'+cls(r.est_premium)+'">'+fmtPct(r.est_premium,true)+(eu?'<br><small style="color:var(--muted)">官方口径</small>':(r.est_note?'<br><small style="color:var(--muted)">'+esc(r.est_note)+'</small>':''))+'</td>'
       +'<td>'+(r.turnover!=null? Number(r.turnover).toLocaleString('zh-CN',{maximumFractionDigits:0}) : '—')+'</td>'
       +'<td><span class="badge" style="background:'+stCol+'22;color:'+stCol+';border:1px solid '+stCol+'55">'+esc(st||'—')+'</span></td>'
       +'<td>'+limitTxt+'</td>'
@@ -859,6 +887,11 @@ function tickClock(){
   el.textContent = now.toLocaleString('zh-CN',{year:'numeric',month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit',hour12:false,timeZone:'Asia/Shanghai'});
 }
 setInterval(tickClock, 1000); tickClock();
+// 数据日期由接口真实交易日驱动，实时钟仅作参考，二者不再混为一谈。
+function setDataDate(ds, note){
+  const el=document.getElementById('dataDate'); if(el) el.textContent=ds||'—';
+  const nt=document.getElementById('dateNote'); if(nt) nt.textContent=note||'';
+}
 loadList(); loadPins(); initDate(); load();
 if('serviceWorker' in navigator){
   window.addEventListener('load',()=>{ navigator.serviceWorker.register('/sw.js').catch(err=>console.log('SW 注册失败：',err)); });
@@ -904,12 +937,12 @@ PAGE3_HTML = r"""<!DOCTYPE html><html lang="zh-CN" data-theme="dark"><head><meta
   </div>
 </div>
 
-<div class="tzline">本页所有行情/净值/汇率日期均按当前北京时间 <b id="clock">—</b></div>
+<div class="tzline">行情/净值/汇率数据日期 <b id="dataDate">—</b><span id="dateNote" style="color:var(--est,#f2a900)"></span>　·　当前北京时间 <b id="clock">—</b>（仅供参考）<span id="snapNote" style="color:var(--est,#f2a900)"></span></div>
 
 <div class="tablebox rank-scroll" id="tablebox" style="display:none"><table id="tbl"></table></div>
 <div class="rank-bar" id="rankbar" style="display:none"></div>
 <div id="summary2" class="summary2"></div>
-<div id="loading">加载中…（全市场扫描较慢，请稍候）</div>
+<div id="loading">加载中…（读取日更快照）</div>
 <div id="err"></div>
 
 <div class="panel">
@@ -931,7 +964,7 @@ PAGE3_HTML = r"""<!DOCTYPE html><html lang="zh-CN" data-theme="dark"><head><meta
   <li>全市场 LOF 自动扫描 → 粗筛（可交易+非债基+规模≥1亿+有净值）→ 精算估算溢价 → 终筛（申赎/限购/阈值）→ 默认排序：① 申购状态（限大额申购 → 开放申购 靠前）② 估算溢价由高到低 ③ 成交额由大到小。估算算法与排行表一致。</li>
   <li><b>粗筛条件（同时满足）</b>：① 当天 A 股场内可交易（有行情且有成交）· ② 非债基（剔除债基/含债/固收类型）· ③ 二级市场可交易规模（东财场内流通市值）≥ 1 亿元 · ④ 有最新净值。终筛再加：⑤ 限购 &gt; 1 元或不限购（暂停申购不入选）· ⑥ 估算溢价 ≥ 溢价阈值 或 估算溢价 &lt; 折价阈值且开放赎回。</li>
   <li><b>成交额</b>：默认排序第③位的成交额列反映流动性（来源腾讯当日行情字段[37]；盘前查看即为上一交易日全量成交）。</li>
-  <li><b>估算溢价</b> = (价格 - 估算净值) / 估算净值；QDII 按海外标的+汇率修正，国内基金取最近净值。红=溢价，绿=折价。</li>
+  <li><b>估算溢价</b> = (价格 - 估算净值) / 估算净值；QDII 按海外标的+汇率修正，国内指数 LOF 按跟踪指数日线估算，无标的基金回退官方净值并显示「—」。红=溢价，绿=折价。</li>
   <li>「暂停申购」不属于可申购状态（开放申购 / 限大额申购），不满足条件③，即使深折价也不入榜（条件为同时满足）。</li>
   <li>二级市场可交易规模取东财场内流通市值（场内规模），门槛 ≥ 1 亿元；限购金额取东财场内基金表当日数据。榜单仅供参考，非投资建议。</li>
 </ul>
@@ -1078,12 +1111,28 @@ function sortRows(key){
   renderBody();
 }
 
+// 云端以日更快照为可信源：快照日期与请求日期不一致时，页面显式标注，避免把旧数据当今日结果
+function showSnapshotState(meta){
+  var sb=document.getElementById('staleBadge');
+  if(sb){
+    var on=!!(meta&&(meta.stale||meta.snapshot_date));
+    sb.style.display=on?'inline-flex':'none';
+    if(on){
+      var sd=meta&&meta.snapshot_date;
+      sb.innerHTML='<span class="dot"></span>'+(sd?('快照 '+String(sd).slice(5)):'刷新中');
+      sb.title=(meta&&meta.warning)||'当前为最近一次快照';
+    }
+  }
+  var sn=document.getElementById('snapNote');
+  if(sn) sn.textContent=(meta&&meta.warning)?('　·　⚠ '+meta.warning):'';
+}
 function render(meta){
-  document.getElementById('staleBadge').style.display=(meta&&meta.stale)?'inline-flex':'none';
+  showSnapshotState(meta);
   currentMeta=meta;
   // 同步查询阈值到全局，供点击筛选卡片时 applyFilter 使用（否则会沿用默认值 1.5/-2，与卡片标签不一致）
   currentThreshold=meta.threshold; currentDgate=meta.dgate;
   syncClock(meta);
+  setDataDate(meta.date, meta.snapshot_date ? ' · 快照' : '');
   const rows=currentRows;
   const bar=document.getElementById('rankbar');
   bar.style.display='flex';
@@ -1112,6 +1161,7 @@ function renderBody(){
   const rows = currentFilter ? currentRows.filter(applyFilter) : currentRows;
   const rowsHtml=rows.map((r,i)=>{
     const st=r.subscribe_status||''; const stCol=STATUS_COLORS[st]||'#8c8c8c';
+    const eu=(r.est_valid===false);   // 未估算：显示 —，估值溢价改标「官方口径」
     const sigC = r.signal_cls==='premium'?'pos':(r.signal_cls==='discount'?'neg':((r.signal_cls==='premium_lock'||r.signal_cls==='discount_lock')?'lock':''));
     const rdCol = (r.redeem_status==='开放赎回')?'#52c41a':'#ff4d4f';
     return '<tr>'
@@ -1123,8 +1173,8 @@ function renderBody(){
       +'<td>'+fmtNum(r.nav,4)+'</td>'
       +'<td>'+esc(r.nav_date||'—')+'</td>'
       +'<td class="'+cls(r.premium)+'">'+fmtPct(r.premium,true)+'</td>'
-      +'<td>'+fmtNum(r.est_nav,4)+'</td>'
-    +'<td class="'+cls(r.est_premium)+'">'+fmtPct(r.est_premium,true)+'</td>'
+      +'<td>'+(eu?'<span style="color:var(--muted)" title="无可用代理标的，按官方净值计算">—</span>':fmtNum(r.est_nav,4))+'</td>'
+    +'<td class="'+cls(r.est_premium)+'">'+fmtPct(r.est_premium,true)+(eu?'<br><small style="color:var(--muted)">官方口径</small>':(r.est_note?'<br><small style="color:var(--muted)">'+esc(r.est_note)+'</small>':''))+'</td>'
     +'<td class="'+cls(r.index_change)+'">'+fmtPct(r.index_change,true)+'</td>'
     +'<td>'+(r.scale!=null? Number(r.scale).toFixed(2):'—')+'</td>'
       +'<td>'+(r.turnover!=null? Number(r.turnover).toLocaleString('zh-CN',{maximumFractionDigits:0}) : '—')+'</td>'
@@ -1148,6 +1198,16 @@ function tickClock(){
   el.textContent = now.toLocaleString('zh-CN',{year:'numeric',month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit',hour12:false,timeZone:'Asia/Shanghai'});
 }
 setInterval(tickClock, 1000); tickClock();
+// 数据日期由接口真实交易日驱动，实时钟仅作参考，二者不再混为一谈。
+function setDataDate(ds, note){
+  const el=document.getElementById('dataDate'); if(el) el.textContent=ds||'—';
+  const nt=document.getElementById('dateNote'); if(nt) nt.textContent=note||'';
+}
+// 数据日期由接口真实交易日驱动，实时钟仅作参考，二者不再混为一谈。
+function setDataDate(ds, note){
+  const el=document.getElementById('dataDate'); if(el) el.textContent=ds||'—';
+  const nt=document.getElementById('dateNote'); if(nt) nt.textContent=note||'';
+}
 // 日期框不预填今天：留空即由服务端取「最近已收盘交易日」。
 // 旧版预填 today() 会把「今天」作为参数传回服务端，开盘前/盘中就会拿到
 // 「标签是今天、数值是上一交易日」的错位结果；load() 成功后会回填真实数据日期。
@@ -1460,11 +1520,7 @@ self.addEventListener('fetch',e=>{
 
 
 PAGE_XLJ_HTML = r"""<!DOCTYPE html><html lang="zh-CN" data-theme="dark"><head><meta charset="utf-8"><script>(function(){try{var h=new Date().getHours(),t=localStorage.getItem("arb_theme")||((h>=18||h<6)?"dark":"light");document.documentElement.setAttribute("data-theme",t);}catch(e){}})();</script>
-<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta name="theme-color" content="#0d1117">
-<link rel="manifest" href="/manifest.json">
-<link rel="apple-touch-icon" href="/icon-192.png">
-<link rel="icon" href="/icon.svg" type="image/svg+xml">
+<meta name="viewport" content="width=device-width,initial-scale=1">
 <title>寻龙诀 · CANSLIM 选股系统</title>
 <style>""" + COMMON_CSS + r"""
 /* ===== 寻龙诀专属 ===== */
@@ -1569,7 +1625,7 @@ PAGE_XLJ_HTML = r"""<!DOCTYPE html><html lang="zh-CN" data-theme="dark"><head><m
 <a class="navlink active" href="/xlj">寻龙诀</a>
 <a class="navlink" href="/cb">可转债</a><a class="navlink" href="/watch">自选池</a>
 <span class="navspacer"></span>
-<button class="theme-mini" onclick="toggleTheme()" id="themeBtn" title="切换主题"><span id="themeIcon">🌙</span></button>
+<button class="theme-mini" onclick="toggleTheme()" id="themeBtn"><span id="themeIcon">&#127769;</span></button>
 </div>
 <div class="wrap">
 <div class="topbar">
@@ -1638,9 +1694,7 @@ PAGE_XLJ_HTML = r"""<!DOCTYPE html><html lang="zh-CN" data-theme="dark"><head><m
 <div class="detail-overlay" id="xljDetail"><div class="detail-box" id="xljDetailBox"></div></div>
 <script>
 var D=null,sortKey="score_total",sortDir=-1;
-function _syncThemeIcon(){var t=document.documentElement.getAttribute("data-theme");var b=document.getElementById("themeBtn");if(b)b.innerHTML=(t==="light")?"☀️":"🌙";}
-function toggleTheme(){var t=document.documentElement.getAttribute("data-theme");t=(t==="dark")?"light":"dark";document.documentElement.setAttribute("data-theme",t);_syncThemeIcon();try{localStorage.setItem("arb_theme",t)}catch(e){}}
-_syncThemeIcon();
+function toggleTheme(){var t=document.documentElement.getAttribute("data-theme");t=(t==="dark")?"light":"dark";document.documentElement.setAttribute("data-theme",t);document.getElementById("themeBtn").innerHTML=(t==="light")?"&#9728;&#65039;":"&#127769;";try{localStorage.setItem("arb_theme",t)}catch(e){}}
 function fmt(v,d){if(v===null||v===undefined)return"—";return d?v.toFixed(d):v}
 function rpsMax(s){return Math.max(s.rps50||0,s.rps120||0,s.rps250||0)}
 function rpsCls(v){return v>=90?"rps-h":(v>=80?"rps-m":"rps-l")}

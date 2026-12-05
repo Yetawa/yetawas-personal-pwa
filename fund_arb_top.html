@@ -184,12 +184,12 @@ code{background:var(--code-bg);padding:2px 6px;border-radius:4px;color:var(--cod
   </div>
 </div>
 
-<div class="tzline">本页所有行情/净值/汇率日期均按当前北京时间 <b id="clock">—</b></div>
+<div class="tzline">行情/净值/汇率数据日期 <b id="dataDate">—</b><span id="dateNote" style="color:var(--est,#f2a900)"></span>　·　当前北京时间 <b id="clock">—</b>（仅供参考）<span id="snapNote" style="color:var(--est,#f2a900)"></span></div>
 
 <div class="tablebox rank-scroll" id="tablebox" style="display:none"><table id="tbl"></table></div>
 <div class="rank-bar" id="rankbar" style="display:none"></div>
 <div id="summary2" class="summary2"></div>
-<div id="loading">加载中…（全市场扫描较慢，请稍候）</div>
+<div id="loading">加载中…（读取日更快照）</div>
 <div id="err"></div>
 
 <div class="panel">
@@ -211,7 +211,7 @@ code{background:var(--code-bg);padding:2px 6px;border-radius:4px;color:var(--cod
   <li>全市场 LOF 自动扫描 → 粗筛（可交易+非债基+规模≥1亿+有净值）→ 精算估算溢价 → 终筛（申赎/限购/阈值）→ 默认排序：① 申购状态（限大额申购 → 开放申购 靠前）② 估算溢价由高到低 ③ 成交额由大到小。估算算法与排行表一致。</li>
   <li><b>粗筛条件（同时满足）</b>：① 当天 A 股场内可交易（有行情且有成交）· ② 非债基（剔除债基/含债/固收类型）· ③ 二级市场可交易规模（东财场内流通市值）≥ 1 亿元 · ④ 有最新净值。终筛再加：⑤ 限购 &gt; 1 元或不限购（暂停申购不入选）· ⑥ 估算溢价 ≥ 溢价阈值 或 估算溢价 &lt; 折价阈值且开放赎回。</li>
   <li><b>成交额</b>：默认排序第③位的成交额列反映流动性（来源腾讯当日行情字段[37]；盘前查看即为上一交易日全量成交）。</li>
-  <li><b>估算溢价</b> = (价格 - 估算净值) / 估算净值；QDII 按海外标的+汇率修正，国内基金取最近净值。红=溢价，绿=折价。</li>
+  <li><b>估算溢价</b> = (价格 - 估算净值) / 估算净值；QDII 按海外标的+汇率修正，国内指数 LOF 按跟踪指数日线估算，无标的基金回退官方净值并显示「—」。红=溢价，绿=折价。</li>
   <li>「暂停申购」不属于可申购状态（开放申购 / 限大额申购），不满足条件③，即使深折价也不入榜（条件为同时满足）。</li>
   <li>二级市场可交易规模取东财场内流通市值（场内规模），门槛 ≥ 1 亿元；限购金额取东财场内基金表当日数据。榜单仅供参考，非投资建议。</li>
 </ul>
@@ -228,7 +228,7 @@ function topHistCell(k,l){ return '<th class="'+(k==='code'||k==='name'?'l':'')+
 async function loadTopHist(){
   const box=document.getElementById('topHist');
   try{
-    const r=await fetch('/api/history?type=top&days=5&t='+Date.now());
+    const r=await fetch(BASE+'/api/history?type=top&days=5&t='+Date.now());
     const d=await r.json();
     window._topHistRows=d.rows||[];
     renderTopHist();
@@ -359,12 +359,28 @@ function sortRows(key){
   renderBody();
 }
 
+// 云端以日更快照为可信源：快照日期与请求日期不一致时，页面显式标注，避免把旧数据当今日结果
+function showSnapshotState(meta){
+  var sb=document.getElementById('staleBadge');
+  if(sb){
+    var on=!!(meta&&(meta.stale||meta.snapshot_date));
+    sb.style.display=on?'inline-flex':'none';
+    if(on){
+      var sd=meta&&meta.snapshot_date;
+      sb.innerHTML='<span class="dot"></span>'+(sd?('快照 '+String(sd).slice(5)):'刷新中');
+      sb.title=(meta&&meta.warning)||'当前为最近一次快照';
+    }
+  }
+  var sn=document.getElementById('snapNote');
+  if(sn) sn.textContent=(meta&&meta.warning)?('　·　⚠ '+meta.warning):'';
+}
 function render(meta){
-  document.getElementById('staleBadge').style.display=(meta&&meta.stale)?'inline-flex':'none';
+  showSnapshotState(meta);
   currentMeta=meta;
   // 同步查询阈值到全局，供点击筛选卡片时 applyFilter 使用（否则会沿用默认值 1.5/-2，与卡片标签不一致）
   currentThreshold=meta.threshold; currentDgate=meta.dgate;
   syncClock(meta);
+  setDataDate(meta.date, meta.snapshot_date ? ' · 快照' : '');
   const rows=currentRows;
   const bar=document.getElementById('rankbar');
   bar.style.display='flex';
@@ -393,6 +409,7 @@ function renderBody(){
   const rows = currentFilter ? currentRows.filter(applyFilter) : currentRows;
   const rowsHtml=rows.map((r,i)=>{
     const st=r.subscribe_status||''; const stCol=STATUS_COLORS[st]||'#8c8c8c';
+    const eu=(r.est_valid===false);   // 未估算：显示 —，估值溢价改标「官方口径」
     const sigC = r.signal_cls==='premium'?'pos':(r.signal_cls==='discount'?'neg':((r.signal_cls==='premium_lock'||r.signal_cls==='discount_lock')?'lock':''));
     const rdCol = (r.redeem_status==='开放赎回')?'#52c41a':'#ff4d4f';
     return '<tr>'
@@ -404,8 +421,8 @@ function renderBody(){
       +'<td>'+fmtNum(r.nav,4)+'</td>'
       +'<td>'+esc(r.nav_date||'—')+'</td>'
       +'<td class="'+cls(r.premium)+'">'+fmtPct(r.premium,true)+'</td>'
-      +'<td>'+fmtNum(r.est_nav,4)+'</td>'
-    +'<td class="'+cls(r.est_premium)+'">'+fmtPct(r.est_premium,true)+'</td>'
+      +'<td>'+(eu?'<span style="color:var(--muted)" title="无可用代理标的，按官方净值计算">—</span>':fmtNum(r.est_nav,4))+'</td>'
+    +'<td class="'+cls(r.est_premium)+'">'+fmtPct(r.est_premium,true)+(eu?'<br><small style="color:var(--muted)">官方口径</small>':(r.est_note?'<br><small style="color:var(--muted)">'+esc(r.est_note)+'</small>':''))+'</td>'
     +'<td class="'+cls(r.index_change)+'">'+fmtPct(r.index_change,true)+'</td>'
     +'<td>'+(r.scale!=null? Number(r.scale).toFixed(2):'—')+'</td>'
       +'<td>'+(r.turnover!=null? Number(r.turnover).toLocaleString('zh-CN',{maximumFractionDigits:0}) : '—')+'</td>'
@@ -429,6 +446,16 @@ function tickClock(){
   el.textContent = now.toLocaleString('zh-CN',{year:'numeric',month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit',hour12:false,timeZone:'Asia/Shanghai'});
 }
 setInterval(tickClock, 1000); tickClock();
+// 数据日期由接口真实交易日驱动，实时钟仅作参考，二者不再混为一谈。
+function setDataDate(ds, note){
+  const el=document.getElementById('dataDate'); if(el) el.textContent=ds||'—';
+  const nt=document.getElementById('dateNote'); if(nt) nt.textContent=note||'';
+}
+// 数据日期由接口真实交易日驱动，实时钟仅作参考，二者不再混为一谈。
+function setDataDate(ds, note){
+  const el=document.getElementById('dataDate'); if(el) el.textContent=ds||'—';
+  const nt=document.getElementById('dateNote'); if(nt) nt.textContent=note||'';
+}
 // 日期框不预填今天：留空即由服务端取「最近已收盘交易日」。
 // 旧版预填 today() 会把「今天」作为参数传回服务端，开盘前/盘中就会拿到
 // 「标签是今天、数值是上一交易日」的错位结果；load() 成功后会回填真实数据日期。

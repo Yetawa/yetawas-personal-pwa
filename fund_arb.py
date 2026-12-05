@@ -51,15 +51,6 @@ try:
 except Exception:
     EXPORT_BAR_HTML = ""
 
-# 全站增强：注释一键折叠 + 左右滑动切换标签（随 EXPORT_BAR 一起注入所有页面）
-SITE_ENHANCE_HTML = ""
-try:
-    with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "site_enhance.html"), encoding="utf-8") as _se:
-        SITE_ENHANCE_HTML = _se.read()
-        EXPORT_BAR_HTML += SITE_ENHANCE_HTML
-except Exception:
-    pass
-
 
 # 界面版本（用于页面展示与 PWA 缓存区分）
 VERSION = "V1.3"
@@ -334,7 +325,7 @@ def collect_backtest_points(codes, und, days, fx_map=None, lag=1):
         fx_map = fetch_fx()
     try:
         xop_map, _ = resolve_xop(code0, und, days)
-        if not (und or {}).get("hk_sina"):
+        if _seed_allowed(und, code0):
             merge_seed_xop(xop_map)
     except Exception:
         return []
@@ -1331,6 +1322,18 @@ def fetch_xop(und, n=25):
     results = []
     if und:
         em, tx, sa = und.get("em"), und.get("tx"), und.get("sa")
+        # 国内 A 股指数（sh/sz + 6 位数字）：腾讯 K 线常年 501、stockanalysis 无 A 股指数，
+        # 原逻辑每只白打两次失败请求后返回空序列，导致「估算净值」只能回退官方净值。
+        # 新浪指数日线实测可用（0.2s / 只），直接走专用源，既补全估值又省两次无效请求。
+        _dom_idx = (bool(tx) and re.fullmatch(r"(sh|sz)\d{6}", str(tx))
+                    and re.fullmatch(r"\d{6}", str(sa or "")))
+        if _dom_idx:
+            try:
+                r = fetch_kline_sina(tx, n)
+                if r and len(r) >= max(5, n // 3):
+                    return r, "新浪指数日线"
+            except Exception as e:
+                print(f"    [兜底] 新浪指数标的失败：{e}")
         if em:
             try:
                 r, s = fetch_kline_eastmoney(em, n)
@@ -1404,6 +1407,30 @@ def fetch_fx_sina_latest():
     return None
 
 
+def fetch_fx_sina_history(start, end):
+    """新浪外汇 USD/CNY 日线（1994 至今，一条请求拿全量，实测 0.3s）。
+    CFETS 的 POST 与 frankfurter 在本机/线上常被墙，只剩当日即期一条，会让所有 QDII
+    因缺 fx_t1 而整行无法估算。该源可补齐完整历史汇率序列，显著提升估值精度。
+    返回 [(date, close), ...]，仅保留 [start, end] 区间。"""
+    url = ("https://vip.stock.finance.sina.com.cn/forex/api/jsonp.php/"
+           "var%20_a=/NewForexService.getDayKLine?symbol=fx_susdcny")
+    txt = http_get_text(url, referer="https://finance.sina.com.cn/", timeout=12, retries=1)
+    m = re.search(r'\("(.+?)"\)', txt, re.S)
+    if not m:
+        raise ValueError("新浪外汇日线格式异常")
+    out = []
+    for seg in m.group(1).split("|"):
+        p = seg.split(",")
+        if len(p) < 5 or not p[0] or not (start <= p[0] <= end):
+            continue
+        try:
+            out.append((p[0], float(p[4])))
+        except (ValueError, IndexError):
+            pass
+    out.sort()
+    return out
+
+
 def fetch_fx_cfets(start, end):
     """人民币对美元中间价（CFETS / 中国货币网，央行授权发布，LOF 估值招募书规定口径）。
     数据源：chinamoney.com.cn CcprHisNew 接口；返回 [(date, 中间价), ...]。"""
@@ -1450,8 +1477,8 @@ def fetch_fx(days=400):
     with FX_FETCH_LOCK:
         if FX_CACHE and (time.time() - FX_CACHE_TS) < 3600:
             return FX_CACHE
-        today = datetime.now().strftime("%Y-%m-%d")
-    start = (datetime.now() - timedelta(days=days)).strftime("%Y-%m-%d")
+        today = bj_now().strftime("%Y-%m-%d")
+    start = (bj_now() - timedelta(days=days)).strftime("%Y-%m-%d")
     out = {}
     # 主源：CFETS 人民币中间价（央行口径，招募书规定）
     try:
@@ -1461,7 +1488,16 @@ def fetch_fx(days=400):
             print(f"    [汇率] CFETS 中间价取到 {len(rows)} 天")
     except Exception as e:
         print(f"    [兜底] CFETS 中间价失败：{e}")
-    # 兜底：frankfurter(ECB) + 新浪即期（非中间价，仅主源不可用时）
+    # 兜底 1：新浪外汇日线（完整历史序列，优于只剩单日的即期汇率）
+    if not out:
+        try:
+            rows = fetch_fx_sina_history(start, today)
+            if rows:
+                out.update(dict(rows))
+                print(f"    [汇率] 新浪外汇日线取到 {len(rows)} 天")
+        except Exception as e:
+            print(f"    [兜底] 新浪外汇日线失败：{e}")
+    # 兜底 2：frankfurter(ECB) + 新浪即期（非中间价，仅上述源全不可用时）
     if not out:
         try:
             rows = fetch_fx_frankfurter(start, today)
@@ -2032,10 +2068,62 @@ def signal_for_premium(premium, threshold=THRESHOLD, subscribe_status="", redeem
     return "平价(观察)", "flat"
 
 
+def _seed_allowed(und, code=None):
+    """SEED_XOP 是 2026-07 的 XOP（美股油气 ETF，价 164~176）旧值，只能给同类
+    「美股 / 商品 ETF 标的」补缺失历史日。下列场景一律禁用，否则 P 比值会被量级错配污染：
+      · 复合篮子（已归一化到 1.0 起）、港股指数（HSSI≈1300）、新浪期货
+      · 国内 A 股指数（399997≈6900 / 000300≈4100，点位量级完全不同）
+    线上实测 161725 est_nav=10.92（真实 0.58）、160632=3.08（真实 0.28）即由此引起。"""
+    if not und or und.get("hk_sina") or und.get("sina_futures"):
+        return False
+    if code and code in COMPOSITE_UNDERLYING:
+        return False
+    sa = str(und.get("sa") or "")
+    tx = str(und.get("tx") or "")
+    if re.fullmatch(r"\d{6}", sa) or tx.startswith(("sh", "sz", "hk")):
+        return False
+    return bool(re.fullmatch(r"[A-Z]{1,6}", sa))
+
+
+def _guard_estimate(nav_anchor, est_nav, P=None):
+    """估值合理性护栏：拦截脏数据 / 量级错配造成的荒谬估算。
+    返回 (是否可信, 原因)。单日基金净值涨跌幅物理上不可能超过 ±30%，
+    标的日收益比值也不可能落到 [0.55, 1.75] 之外；越界一律判定不可信。"""
+    if est_nav is None or nav_anchor is None or nav_anchor <= 0:
+        return False, "无有效净值锚点"
+    if est_nav <= 0:
+        return False, "估算净值非正"
+    if P is not None and not (0.55 <= P <= 1.75):
+        return False, "标的比值异常 %.2f" % P
+    ratio = est_nav / nav_anchor
+    if not (0.70 <= ratio <= 1.40):
+        return False, "单日净值偏离异常 %.1f%%" % ((ratio - 1) * 100)
+    return True, ""
+
+
+def fill_fx_series(fx_map, dates):
+    """汇率历史源整体失效时（线上常只拿到当日即期一条），用最近可得值补齐缺失交易日，
+    避免 QDII 因缺 fx_t1 而整行无法估算。汇率单日波动通常 <0.3%，
+    「按汇率不变估算」远优于「完全不估算」。返回 (新 map, 是否补过)。"""
+    out = dict(fx_map or {})
+    known = sorted(out.keys())
+    if not known:
+        return out, False
+    filled = False
+    for d in dates or []:
+        if not d or d in out:
+            continue
+        prev = [k for k in known if k <= d]
+        out[d] = out[prev[-1]] if prev else out[known[0]]
+        filled = True
+    return out, filled
+
+
 def merge_seed_xop(xop_map):
     """seed 兜底：把历史校准日期的标的价补进缺失日。仅用于「在线接口整体失败」时，
     对 hk_sina（新浪港股指数实时两日序列）不适用——seed 是 7 月的旧值，与 HSSI 量级
-    完全不同（1316 vs 174），混入会污染 build_rows 的 P 比值，导致估算荒谬。"""
+    完全不同（1316 vs 174），混入会污染 build_rows 的 P 比值，导致估算荒谬。
+    调用方须先用 _seed_allowed 过滤国内指数 / 复合篮子 / 港股指数。"""
     used = False
     for d, v in SEED_XOP.items():
         if d not in xop_map:
@@ -2083,6 +2171,10 @@ def build_rows(price_map, nav_map, xop_map, fx_map, days=30, start="", end="",
 
         real_nav = nav_map.get(d)
         est_nav = None
+        est_valid = False
+        est_source = ""
+        est_note = ""
+        fx_approx = False
         xop_t = None
         fx_t = None
         if has_und and w is not None:
@@ -2104,19 +2196,35 @@ def build_rows(price_map, nav_map, xop_map, fx_map, days=30, start="", end="",
             xop_t1 = xop_map.get(xop_t1_date) if xop_t1_date else None
             fx_t = fx_map.get(fx_t_date) if fx_t_date else None
             fx_t1 = fx_map.get(fx_t1_date) if fx_t1_date else None
-            # 持仓模式：FX 已折入组合，use_fx=False 时 FX 因子取 1
-            if nav_t1 and xop_t1 and xop_t and (True if not use_fx else (fx_t1 and fx_t)):
-                P = (xop_t / xop_t1) * ((fx_t / fx_t1) if use_fx else 1.0)
-                est_nav = nav_t1 * (1 + w * (P - 1))
-        # 国内 / 无标的基金：估算净值回退为最近官方净值（填满列，避免空白）
+            # 汇率序列不全（线上常只拿到当日即期一条）时按「汇率不变」估算，
+            # 单日误差 <0.3%，远优于整行放弃估算；结果里以 fx_approx 标注。
+            if use_fx and not (fx_t1 and fx_t):
+                fx_approx = True
+            if nav_t1 and xop_t1 and xop_t:
+                fx_ratio = (fx_t / fx_t1) if (use_fx and fx_t1 and fx_t) else 1.0
+                P = (xop_t / xop_t1) * fx_ratio
+                cand = nav_t1 * (1 + w * (P - 1))
+                ok, why = _guard_estimate(nav_t1, cand, P)
+                if ok:
+                    est_nav = cand
+                    est_valid = True
+                    est_source = "代理标的"
+                    est_note = "汇率按不变处理" if fx_approx else ""
+                else:
+                    # 量级错配 / 脏数据：宁可不估算，也不给 -90% 这种荒谬估值溢价
+                    print(f"    [估值护栏] 拒绝异常估算 {why} (date={d})")
+                    est_note = why
+        # 无标的 / 估算失败：保留官方净值供「官方溢价」计算，但明确标记为「未估算」，
+        # 前端据此显示 —，避免用户把「估算净值 = 官方净值」误当成已估算。
         if est_nav is None and real_nav is not None:
             est_nav = real_nav
+            est_source = "官方净值(未估算)"
 
         is_est_nav = real_nav is None and est_nav is not None
         used_nav = real_nav if real_nav is not None else est_nav
-        # 误差：估算净值 vs 实际官方净值（仅官方净值已公布时才有意义）
+        # 误差：仅「真实估算」与已公布官方净值比较才有意义；回退官方净值时误差恒为 0，不可展示
         nav_err = None
-        if has_und and real_nav is not None and est_nav is not None:
+        if est_valid and real_nav is not None and est_nav is not None:
             nav_err = (est_nav - real_nav) / real_nav * 100
 
         premium = pct(price, used_nav) if used_nav else None
@@ -2132,6 +2240,10 @@ def build_rows(price_map, nav_map, xop_map, fx_map, days=30, start="", end="",
             "nav_change": pct(real_nav, nav_map.get(prev_d)),
             "est_nav": est_nav,
             "is_est_nav": is_est_nav,
+            "est_valid": est_valid,
+            "est_source": est_source,
+            "est_note": est_note,
+            "fx_approx": fx_approx,
             "nav_err": nav_err,
             "xop": xop_t,
             "premium": premium,
@@ -2151,8 +2263,24 @@ def compute(code, days=30, display_days=None, start="", end="", underlying=None,
     display_days = max(3, min(60, int(display_days)))
     code = (code or "").strip()
     reg = FUND_REGISTRY.get(code)
-    name = fetch_fund_name(code) or (reg["name"] if reg else f"基金{code}")
     em_sec, tx_sym = deduce_exchange(code)
+    # 单基金取数并行化：净值 / 场内价 / 汇率 / 名称 / 申赎状态互不依赖，
+    # 串行时单次 /api/data 常需 10~17s，并发后由最慢的一个决定（实测 2~4s）。
+    _n = max(calc_days, 25) + 5
+    with ThreadPoolExecutor(max_workers=5) as _ex:
+        _fu_name = _ex.submit(fetch_fund_name, code)
+        _fu_nav = _ex.submit(fetch_nav, code, _n)
+        _fu_price = _ex.submit(fetch_price, em_sec, tx_sym, _n)
+        _fu_fx = _ex.submit(fetch_fx)
+        _fu_ctrl = _ex.submit(fetch_fund_control, code)
+        name = _fu_name.result() or (reg["name"] if reg else f"基金{code}")
+        nav = _fu_nav.result()
+        price, psrc = _fu_price.result()
+        fx = _fu_fx.result()
+        try:
+            control = _fu_ctrl.result()
+        except Exception:
+            control = {}
 
     if underlying:
         u = underlying.strip().upper()
@@ -2169,11 +2297,8 @@ def compute(code, days=30, display_days=None, start="", end="", underlying=None,
     holdings_error = None
 
     print(f">>> [{code}] {name} · 计算{calc_days}日/显示{display_days}日 ｜ 标的={underlying_label or '无'} ｜ 模式={mode_cfg}")
-    nav = fetch_nav(code, max(calc_days, 25) + 5)
     print(f"    净值 {len(nav)} 条，最新: {nav[-1] if nav else None}")
-    price, psrc = fetch_price(em_sec, tx_sym, max(calc_days, 25) + 5)
     print(f"    价格 [{psrc}] {len(price)} 条，最新: {price[-1] if price else None}")
-    fx = fetch_fx()
     print(f"    汇率 {len(fx)} 天，最新: {sorted(fx.items())[-1]}")
 
     # 默认按指数代理准备估算源
@@ -2190,7 +2315,7 @@ def compute(code, days=30, display_days=None, start="", end="", underlying=None,
     use_fx_flag = und.get("use_fx", True) if und else True
     # hk_sina（新浪港股指数实时两日序列）不做 seed 兜底：SEED_XOP 是 7 月美股旧值，
     # 与 HSSI 量级(1300+)完全不同，混入会把 P 比值算爆（曾出现 est_nav=6.35 荒谬值）。
-    seed_xop = (merge_seed_xop(xop_map) if (und and not und.get("hk_sina")) else 0)
+    seed_xop = (merge_seed_xop(xop_map) if _seed_allowed(und, code) else 0)
     seed_fx = merge_seed_fx(fx_map)
     if seed_xop or seed_fx:
         print("    [注意] 部分标的/汇率使用 seed 兜底（本机通常被实时数据覆盖）")
@@ -2261,7 +2386,18 @@ def compute(code, days=30, display_days=None, start="", end="", underlying=None,
                       w_override=w_use, lag_override=lag_use, use_fx=use_fx_flag)
     rows.reverse()   # 倒序：日期最新在顶端
 
-    control = fetch_fund_control(code)
+    # 数据真实归属日：取最新一条有官方净值的交易日。
+    # 周末/节假日首行常是「标签=今天、数值=上一交易日」的占位行（real_nav=None），
+    # 不能用它当数据日期，否则页面会出现「时间是今天、数据是上周五」的错配。
+    _data_date = None
+    for _r in rows:
+        if _r.get("real_nav") is not None:
+            _data_date = _r.get("date")
+            break
+    if _data_date is None and rows:
+        _data_date = rows[0].get("date")
+
+    # control 已在取数阶段并发取回，此处不再重复请求
 
     if rows:
         latest = rows[0]
@@ -2283,6 +2419,7 @@ def compute(code, days=30, display_days=None, start="", end="", underlying=None,
         "holdings_error": holdings_error,
         "sources": {"price": psrc, "underlying": xsrc},
         "control": control, "rows": rows,
+        "data_date": _data_date,
         "summary": {
             "latest_price": rows[0]["price"] if rows else None,
             "latest_premium": sig_premium,
@@ -2320,6 +2457,8 @@ def _live_xop_price(und):
                 return price
     except Exception as e:
         print(f"    [实时标的] {sa} 获取失败: {e}")
+    # 失败也缓存 60s：熔断期/无数据标的原本每只基金都会重复白打一次请求
+    _LIVE_XOP_CACHE[sa] = (now, None)
     return None
 
 
@@ -2502,6 +2641,10 @@ def compute_one_rank(code, target_date, fx_map, threshold=THRESHOLD, index_chg_m
     est_nav = None
     est_premium = None
     index_change = None
+    est_valid = False
+    est_source = ""
+    est_note = ""
+    fx_approx = False
     if price and nav and nav != 0:
         premium = (price - nav) / nav * 100
 
@@ -2538,7 +2681,7 @@ def compute_one_rank(code, target_date, fx_map, threshold=THRESHOLD, index_chg_m
                 lag = 1
             else:
                 xop_map, xsrc = resolve_xop(code, und, n)
-                if not und.get("hk_sina"):
+                if _seed_allowed(und, code):
                     merge_seed_xop(xop_map)
                 use_fx = und.get("use_fx", True)
                 if code in COMPOSITE_UNDERLYING:
@@ -2590,19 +2733,29 @@ def compute_one_rank(code, target_date, fx_map, threshold=THRESHOLD, index_chg_m
                     live = _live_xop_price(und)
                     if live and live > 0:
                         xop_t_eff = live
+                fx_approx = False
                 if use_fx:
                     fx_t = fx_map.get(xop_t_date) if xop_t_date else None
                     fx_t1 = fx_map.get(xop_t1_date) if xop_t1_date else None
-                    if fx_t1 and fx_t:
-                        P = (xop_t_eff / xop_t1) * (fx_t / fx_t1)
-                    else:
-                        P = None
+                    # 汇率历史源失效只剩当日即期时按「汇率不变」估算，不再整行放弃
+                    if not (fx_t1 and fx_t):
+                        fx_approx = True
+                    fx_ratio = (fx_t / fx_t1) if (fx_t1 and fx_t) else 1.0
                 else:
-                    P = xop_t_eff / xop_t1
-                if P is not None:
-                    est_nav = nav_t1 * (1 + w * (P - 1))
+                    fx_ratio = 1.0
+                P = (xop_t_eff / xop_t1) * fx_ratio
+                cand = nav_t1 * (1 + w * (P - 1))
+                ok, why = _guard_estimate(nav_t1, cand, P)
+                if ok:
+                    est_nav = cand
                     est_premium = (price - est_nav) / est_nav * 100
                     index_change = pct(xop_t_eff, xop_t1)
+                    est_valid = True
+                    est_source = "代理标的"
+                    est_note = "汇率按不变处理" if fx_approx else ""
+                else:
+                    print(f"    [{code}] 估值护栏拒绝异常估算 {why}")
+                    est_note = why
         except Exception as e:
             print(f"    [{code}] 估算净值失败: {e}")
     # 国内指数 / 行业 LOF：无 QDII 标的时，用「跟踪指数日内涨跌」估算当日净值（对标 haoetf 实时估值）
@@ -2614,6 +2767,7 @@ def compute_one_rank(code, target_date, fx_map, threshold=THRESHOLD, index_chg_m
         # 避免与看板口径不一致（用户对比两页时出现"TOP 估算不准"）。
         est_nav = nav
         est_premium = premium
+        est_source = "官方净值(未估算)"
 
     sig_premium = est_premium if est_premium is not None else premium
     sig_text, sig_cls = signal_for_premium(sig_premium, threshold,
@@ -2627,7 +2781,8 @@ def compute_one_rank(code, target_date, fx_map, threshold=THRESHOLD, index_chg_m
         "nav": nav, "nav_date": nav_d, "nav_change": nav_change,
         "premium": premium,
         "est_nav": est_nav, "est_premium": est_premium, "index_change": index_change,
-        "est_mode": est_mode,
+        "est_valid": est_valid, "est_source": est_source, "est_note": est_note,
+        "fx_approx": fx_approx, "est_mode": est_mode,
         "subscribe_status": control.get("subscribe_status", ""),
         "purchase_limit": control.get("purchase_limit"),
         "purchase_limit_text": control.get("purchase_limit_text", ""),
@@ -2660,7 +2815,7 @@ def _backtest_index(code, days=30, fx_map=None):
         fx_map = fetch_fx()
     try:
         xop_map, xsrc = resolve_xop(code, und, n)
-        if not und.get("hk_sina"):
+        if _seed_allowed(und, code):
             merge_seed_xop(xop_map)
     except Exception as e:
         return {"error": f"标的获取失败: {e}"}
@@ -2786,6 +2941,8 @@ def compute_ranking(codes, target_date=None, threshold=THRESHOLD):
     for r in results:
         if not r.get("error"):
             r["turnover"] = turn_map.get(r["code"])
+        if "purchase_limit_text" in r:
+            r["purchase_limit_text"] = fmt_limit_text(r.get("purchase_limit_text"))
     return {"date": target_date, "threshold": threshold, "count": len(results), "rows": results,
             "tz": "北京时间 (UTC+8)",
             "server_bj": bj_now().strftime("%Y-%m-%d %H:%M:%S"),
@@ -3527,7 +3684,8 @@ def _top_finalize(base_rows, threshold, dgate, top_n):
         if not (sp >= threshold or (sp < dgate and redeem in REDEEM_OPEN)):
             continue
         sig_text, sig_cls = signal_for_premium(sp, threshold, r.get("subscribe_status", ""), redeem)
-        row = dict(r)
+        row = normalize_est_row(r)
+        row["purchase_limit_text"] = fmt_limit_text(row.get("purchase_limit_text"))
         row["signal"], row["signal_cls"] = sig_text, sig_cls
         out.append(row)
     def _rank(r):
@@ -3539,20 +3697,173 @@ def _top_finalize(base_rows, threshold, dgate, top_n):
     out.sort(key=lambda r: (_rank(r), -_est(r), -(r.get("turnover") or 0)))
     return out[:top_n]
 
+# ---------------------------------------------------------------------------
+# 云端（Render / CloudBase 等）快照优先策略
+# ---------------------------------------------------------------------------
+# 云平台由 PORT / HOST 环境变量触发对外监听，出口 IP 基本取不到东财/腾讯等国内行情：
+# 一次全市场冷算要数分钟，且只会产出「全部回退官方净值」的缩水榜单，把首屏直接拖死。
+# 因此云端统一以「本地日更生成并推送的磁盘快照」为唯一可信源：有快照就秒回，
+# 快照日期与请求日期不一致也照常返回并显式标注 stale，绝不同步冷算。
+# 本地 127.0.0.1 行为不变，仍可实时抓取与全市场重算。
+CLOUD_MODE = bool(os.environ.get("PORT")) or (
+    os.environ.get("HOST", "").replace("localhost", "127.0.0.1") not in ("", "127.0.0.1"))
+
+# 实时行业行情：云端探测失败后 60s 内不再逐个镜像重试，避免每次点刷新都白等十几秒
+_SECTOR_LIVE_FAIL = {"ts": 0.0, "payload": None}
+_SECTOR_LIVE_FAIL_LOCK = threading.Lock()
+
+
+def fmt_limit_text(limit):
+    """限购金额人可读：10000000 -> 1000万元；兼容旧快照里已写死的 '1e+07元' 字符串。"""
+    if limit is None:
+        return "—"
+    if isinstance(limit, str):
+        s = limit.strip()
+        if s.endswith("元") and "e" in s.lower():
+            try:
+                return fmt_limit_text(float(s[:-1]))
+            except ValueError:
+                pass
+        return s or "—"
+    try:
+        v = float(limit)
+    except (TypeError, ValueError):
+        return str(limit)
+    if v >= 1e8:
+        return f"{v / 1e8:g}亿元"
+    if v >= 1e4:
+        return f"{v / 1e4:g}万元"
+    return f"{v:g}元"
+
+
+def normalize_est_row(r):
+    """统一估值口径：兼容旧快照（无 est_valid 字段），并修正历史荒谬估值。
+    旧快照里 est_nav==nav 表示未估算；est_nav 相对 nav 偏离 >40% 属脏数据
+    （线上曾出现 161725 est_nav=10.92 / nav=0.58）。统一回退为官方净值口径，
+    并让前端显示「—」而不是误导性的数字。"""
+    r = dict(r)
+    nav = r.get("nav")
+    if nav is None:
+        nav = r.get("real_nav")
+    est = r.get("est_nav")
+    if r.get("est_valid") is None:
+        r["est_valid"] = bool(est is not None and nav is not None
+                              and abs(est - nav) > 1e-6
+                              and 0.70 <= (est / nav) <= 1.40) if (nav and nav > 0) else bool(est is not None)
+    if not r.get("est_valid"):
+        if nav is not None and r.get("premium") is not None:
+            r["est_nav"] = nav
+            r["est_premium"] = r["premium"]
+        r["est_source"] = r.get("est_source") or "官方净值(未估算)"
+    else:
+        r["est_source"] = r.get("est_source") or "代理标的"
+    return r
+
+
+def _rank_cache_entries():
+    """收集内存缓存里所有排行结果（含已过期），按快照日期倒序，供云端 fallback 使用。"""
+    out = []
+    try:
+        with Handler._API_CACHE_LOCK:
+            items = list(Handler._API_CACHE.items())
+        for k, v in items:
+            if not k.startswith("rank|"):
+                continue
+            data = v[1] if (isinstance(v, (tuple, list)) and len(v) == 2
+                            and isinstance(v[0], (int, float))) else v
+            if isinstance(data, dict) and data.get("rows"):
+                out.append((k.split("|")[1] if "|" in k else "", data))
+    except Exception:
+        pass
+    out.sort(key=lambda x: x[0], reverse=True)
+    return out
+
+
+def rank_fallback_from_disk(codes, date, threshold):
+    """云端专用：缓存未命中时用最近的排行快照立即返回（标 stale），不触发任何行情抓取。"""
+    entries = _rank_cache_entries()
+    if not entries:
+        return {"date": date, "threshold": threshold, "count": 0, "rows": [],
+                "stale": True, "snapshot_date": None,
+                "warning": "云端暂无排行快照，请等待本地日更推送",
+                "tz": "北京时间 (UTC+8)", "server_bj": bj_now().strftime("%Y-%m-%d %H:%M:%S"),
+                "server_ts": int(time.time())}
+    snap_date, data = entries[0]
+    rows = [normalize_est_row(r) for r in data.get("rows", [])]
+    for _r in rows:
+        if "purchase_limit_text" in _r:
+            _r["purchase_limit_text"] = fmt_limit_text(_r.get("purchase_limit_text"))
+    wanted = set(codes or [])
+    if wanted:
+        hit = [r for r in rows if r.get("code") in wanted]
+        # 命中过少说明自选池与快照口径差异大，宁可整表返回也不要给出半张空表
+        if len(hit) >= max(3, int(len(wanted) * 0.6)):
+            rows = hit
+    return {"date": snap_date or date, "threshold": threshold,
+            "count": len(rows), "rows": rows, "stale": True,
+            "snapshot_date": snap_date,
+            "warning": ("排行快照日期 %s，与请求日期 %s 不一致（云端不重算，以本地日更推送为准）"
+                        % (snap_date, date)) if snap_date != date
+                       else "排行榜正在后台刷新，当前为最近一次快照",
+            "tz": "北京时间 (UTC+8)", "server_bj": bj_now().strftime("%Y-%m-%d %H:%M:%S"),
+            "server_ts": int(time.time())}
+
+
+def default_fund_from_snapshot():
+    """给 /arb 首屏用的轻量默认基金：与网页2默认排序完全一致的榜首代码，毫秒级返回。
+    旧实现前端拉 /api/ranking?threshold=1.5 全量找榜首，云端冷启动要等数分钟。"""
+    def _key(r):
+        st = r.get("subscribe_status")
+        rank = 0 if st == "限大额申购" else (1 if st == "开放申购" else (2 if st == "暂停申购" else 3))
+        sp = r.get("est_premium")
+        if sp is None:
+            sp = r.get("premium")
+        return (rank, -(sp if sp is not None else -1e9), -(r.get("turnover") or 0))
+    for _, data in _rank_cache_entries():
+        rows = [normalize_est_row(r) for r in data.get("rows", []) if not r.get("error")]
+        if rows:
+            rows.sort(key=_key)
+            return {"code": rows[0].get("code") or "162411",
+                    "date": data.get("date"), "source": "rank_snapshot"}
+    try:
+        with _TOP_SNAP_LOCK:
+            rows = [r for r in (_TOP_SNAPSHOT.get("rows") or []) if not r.get("error")]
+            snap_date = _TOP_SNAPSHOT.get("date")
+        if rows:
+            rows.sort(key=_key)
+            return {"code": rows[0].get("code") or "162411",
+                    "date": snap_date, "source": "top_snapshot"}
+    except Exception:
+        pass
+    return {"code": "162411", "date": None, "source": "builtin"}
+
+
 def serve_top_from_snapshot(date, threshold, dgate, top_n=20):
-    """优先从全量快照秒回；快照缺失/过期才走完整冷算（并填充快照）。
-    快照判据：日期匹配 + 有行即用（不卡 TTL）——onrender 美西节点取不到东财行情，
-    冷算只会产出缩水+全部回退官方净值的劣质榜单；磁盘快照是本机/自动化在国内
-    定时算好的完整结果，日期一致时直接秒回，保证线上 TOP 与排行口径一致。"""
+    """优先从全量快照秒回；云端（取不到国内行情源）永不触发全市场冷算。
+    快照判据：日期匹配 + 有行即用（不卡 TTL）；云端日期不匹配时仍返回最近快照，
+    但用 stale / snapshot_date / warning 明确告知，避免把旧数据当今日结果。"""
     with _TOP_SNAP_LOCK:
-        snap = (dict(_TOP_SNAPSHOT) if (_TOP_SNAPSHOT["date"] == date
-                and _TOP_SNAPSHOT["rows"]) else None)
-    if snap:
+        snap = dict(_TOP_SNAPSHOT) if _TOP_SNAPSHOT.get("rows") else None
+    if snap and (snap.get("date") == date or CLOUD_MODE):
         rows = _top_finalize(snap["rows"], threshold, dgate, top_n)
+        snap_date = snap.get("date") or date
+        out = {"date": snap_date, "requested_date": date,
+               "threshold": threshold, "dgate": dgate,
+               "universe": snap.get("universe", 0), "tradable": snap.get("tradable", 0),
+               "candidates": snap.get("candidates", 0), "count": len(rows), "rows": rows,
+               "filter_trace": snap.get("filter_trace", {}),
+               "tz": "北京时间 (UTC+8)", "server_bj": bj_now().strftime("%Y-%m-%d %H:%M:%S"),
+               "server_ts": int(time.time()), "snapshot": True}
+        if snap_date != date:
+            out.update(stale=True, snapshot_date=snap_date,
+                       warning="TOP 快照日期 %s，与请求日期 %s 不一致（云端不重算，以本地日更推送为准）"
+                               % (snap_date, date))
+        return out
+    if CLOUD_MODE:
         return {"date": date, "threshold": threshold, "dgate": dgate,
-                "universe": snap["universe"], "tradable": snap["tradable"],
-                "candidates": snap["candidates"], "count": len(rows), "rows": rows,
-                "filter_trace": snap.get("filter_trace", {}),
+                "universe": 0, "tradable": 0, "candidates": 0, "count": 0, "rows": [],
+                "stale": True, "snapshot_date": None,
+                "warning": "云端暂无 TOP 快照，请等待本地日更推送",
                 "tz": "北京时间 (UTC+8)", "server_bj": bj_now().strftime("%Y-%m-%d %H:%M:%S"),
                 "server_ts": int(time.time()), "snapshot": True}
     return compute_top_arbitrage(date, threshold, dgate, top_n)
@@ -3729,7 +4040,7 @@ def compute_top_arbitrage(target_date=None, threshold=1.5, dgate=TOP_DISCOUNT_GA
         r["redeem_status"] = redeem
         r["purchase_limit"] = limit
         r["purchase_limit_text"] = ("不限购" if (limit is None and subscribe in SUBSCRIBE_OPEN)
-                                    else (f"{limit:g}元" if limit is not None else "—"))
+                                    else fmt_limit_text(limit))
         # 成交额(万元)：直接复用已抓取的全市场行情字段[37]，无需额外请求
         r["turnover"] = quotes.get(code, {}).get("amount")
         # 条件2/3：规模>=1亿、可申购状态、限购>1元（阈值类条件留到 _top_finalize）
@@ -4639,14 +4950,101 @@ class Handler(BaseHTTPRequestHandler):
         """服务端代理东方财富行情；多镜像域名轮询+重试，失败优雅回退。
         返回 {"live":true,"industries":{name:{chg,main}}} 或 {"live":false,"industries":null,"error":...}"""
         import random
+        # 云端已知取不到国内行情源：复用最近一次失败结果，避免每次请求都串行打 10 个镜像
+        if CLOUD_MODE:
+            with _SECTOR_LIVE_FAIL_LOCK:
+                f = _SECTOR_LIVE_FAIL
+                if f["payload"] and time.time() - f["ts"] < 60:
+                    p = dict(f["payload"]); p["cached_failure"] = True
+                    return p
         secids = ",".join("90." + b for b in self.SECTOR_BK.values())
         fields = "f3,f12,f14,f62"
         # 多 host 轮询：随机镜像节点 + 主域名 + delay 域名，规避单点 502/限流
-        hosts = ["%d.push2.eastmoney.com" % random.randint(1, 99) for _ in range(8)]
-        hosts += ["push2.eastmoney.com", "push2delay.eastmoney.com"]
+        # 云端缩短为 1 随机镜像 + 2 主域名 × 2s，最坏 6s（前端 8s 超时内可拿到明确降级）；
+        # 本地保留完整重试以确保实时刷新成功率。
+        # 2026-12-06 修复：线上实测 push2 主域名及编号镜像在 Render 出口全部 502，
+        # 而 push2delay 系列与 /api/cb 同源、线上验证可用。改为 delay 节点优先。
+        hosts = list(_CB_LIST_HOSTS) if CLOUD_MODE else \
+            ["push2.eastmoney.com"] + list(_CB_LIST_HOSTS)
         UA_B = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
                 "(KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36")
         last_err = None
+        # 通道1（线上主通道）：clist 行业板块列表。push2delay 节点已由 /api/cb
+        # 线上验证可用；fltt=2 时 f3 已是百分数、f62 为主力净流入(元)。
+        for host in (hosts[:4] if CLOUD_MODE else hosts[:2]):
+            try:
+                # 与 /api/cb 相同的分页节奏（pz=100×3），避免大响应在云端被掐断
+                all_diff = []
+                for pn in (1, 2, 3):
+                    url = ("https://%s/api/qt/clist/get?pn=%d&pz=100&po=1&np=1"
+                           "&fltt=2&invt=2&fid=f3&fs=m:90+t:2"
+                           "&fields=f3,f12,f14,f62&ut=%s&_=%d" % (
+                               host, pn, _UT, int(time.time() * 1000)))
+                    req = urllib.request.Request(url, headers={
+                        "User-Agent": UA_B,
+                        "Referer": "https://quote.eastmoney.com/",
+                        "Accept": "application/json, text/plain, */*",
+                    })
+                    with urllib.request.urlopen(req, timeout=8 if CLOUD_MODE else 10) as r:
+                        j = json.loads(r.read().decode("utf-8", "replace"))
+                    page = ((j or {}).get("data") or {}).get("diff") or []
+                    if not page:
+                        break
+                    all_diff += page
+                    if len(page) < 100:
+                        break
+                diff = all_diff
+                ind = {}
+                for x in diff:
+                    name = x.get("f14")
+                    if name not in self.SECTOR_BK:
+                        continue
+                    chg, main = x.get("f3"), x.get("f62")
+                    if not isinstance(chg, (int, float)):
+                        continue
+                    ind[name] = {
+                        "chg": round(float(chg), 2),
+                        "main": round(float(main) / 1e8, 2) if isinstance(main, (int, float)) else None,
+                    }
+                if ind:
+                    now_bj = datetime.now()
+                    live_date = now_bj.strftime("%Y-%m-%d") if _is_trading_day(now_bj) else None
+                    return {"live": True, "date": live_date, "count": len(ind), "industries": ind,
+                            "non_trading": live_date is None, "source": "clist:" + host}
+                last_err = "empty industry diff from " + host
+            except Exception as e:
+                last_err = str(e)
+                continue
+        # 通道2（备用）：腾讯行业排行。名称与申万一级一致，zdf=涨跌幅(%)、
+        # zljlr=主力净流入(万元)，一次可取全 31 个行业；东财全挂时接手。
+        try:
+            url = ("https://proxy.finance.qq.com/cgi/cgi-bin/rank/pt/getRank"
+                   "?board_type=hy&sort_type=price&direct=up&offset=0&limit=100&_=%d"
+                   % int(time.time() * 1000))
+            req = urllib.request.Request(url, headers={"User-Agent": UA_B})
+            with urllib.request.urlopen(req, timeout=8 if CLOUD_MODE else 10) as r:
+                j = json.loads(r.read().decode("utf-8", "replace"))
+            lst = ((j.get("data") or {}).get("rank_list")) or []
+            ind = {}
+            for x in lst:
+                name = x.get("name")
+                if name not in self.SECTOR_BK:
+                    continue
+                try:
+                    chg = float(x.get("zdf"))
+                    main = float(x.get("zljlr")) / 1e4  # 万元 -> 亿元
+                except (TypeError, ValueError):
+                    continue
+                ind[name] = {"chg": round(chg, 2), "main": round(main, 2)}
+            if len(ind) >= 10:
+                now_bj = datetime.now()
+                live_date = now_bj.strftime("%Y-%m-%d") if _is_trading_day(now_bj) else None
+                return {"live": True, "date": live_date, "count": len(ind), "industries": ind,
+                        "non_trading": live_date is None, "source": "tencent-rank"}
+            last_err = "tencent rank returned only %d industries" % len(ind)
+        except Exception as e:
+            last_err = str(e)
+        # 通道3（兜底）：原 ulist 批量接口，按 BK 代码精确取值
         for host in hosts:
             try:
                 url = ("https://%s/api/qt/ulist.np/get?fields=%s&secids=%s"
@@ -4657,7 +5055,7 @@ class Handler(BaseHTTPRequestHandler):
                     "Referer": "https://quote.eastmoney.com/",
                     "Accept": "application/json, text/plain, */*",
                 })
-                with urllib.request.urlopen(req, timeout=8) as r:
+                with urllib.request.urlopen(req, timeout=6 if CLOUD_MODE else 8) as r:
                     j = json.loads(r.read().decode("utf-8", "replace"))
                 diff = ((j or {}).get("data") or {}).get("diff") or []
                 ind = {}
@@ -4678,12 +5076,47 @@ class Handler(BaseHTTPRequestHandler):
                     live_date = now_bj.strftime("%Y-%m-%d") if _is_trading_day(now_bj) else None
                     return {"live": True, "date": live_date,
                             "count": len(ind), "industries": ind,
-                            "non_trading": live_date is None}
+                            "non_trading": live_date is None, "source": "ulist:" + host}
                 last_err = "empty diff from " + host
             except Exception as e:
                 last_err = str(e)
                 continue
-        return {"live": False, "industries": None, "error": last_err or "all hosts failed"}
+        # 通道4（最后兜底）：新浪行业板块，只有涨跌幅、无主力资金。
+        # 注意新浪行业名与申万一级不同，前端按名称原样展示，main=None 时保留快照旧值。
+        try:
+            req = urllib.request.Request(
+                "https://vip.stock.finance.sina.com.cn/q/view/newSinaHy.php",
+                headers={"User-Agent": UA_B})
+            with urllib.request.urlopen(req, timeout=8 if CLOUD_MODE else 10) as r:
+                txt = r.read().decode("gbk", "replace")
+            m = re.search(r"=\s*(\{.*\})\s*;", txt, re.S)
+            ind = {}
+            if m:
+                obj = json.loads(m.group(1))
+                for v in obj.values():
+                    parts = str(v).split(",")
+                    if len(parts) < 6:
+                        continue
+                    try:
+                        chg = float(parts[5])
+                    except ValueError:
+                        continue
+                    ind[parts[1]] = {"chg": round(chg, 2), "main": None}
+            if len(ind) >= 10:
+                now_bj = datetime.now()
+                live_date = now_bj.strftime("%Y-%m-%d") if _is_trading_day(now_bj) else None
+                return {"live": True, "date": live_date, "count": len(ind), "industries": ind,
+                        "non_trading": live_date is None, "source": "sina-industry"}
+            last_err = "sina industry returned only %d rows" % len(ind)
+        except Exception as e:
+            last_err = str(e)
+        payload = {"live": False, "industries": None,
+                   "error": last_err or "all hosts failed",
+                   "hint": "线上节点无法连通东方财富行情源，页面已回落至最近日更快照；实时刷新请在本地 localhost:8000 使用"}
+        if CLOUD_MODE:
+            with _SECTOR_LIVE_FAIL_LOCK:
+                _SECTOR_LIVE_FAIL.update(ts=time.time(), payload=payload)
+        return payload
 
     def do_OPTIONS(self):
         # CORS 预检：跨域页面（file:// 本地/手机）fetch 快照 JSON 前的 OPTIONS 请求
@@ -4699,6 +5132,20 @@ class Handler(BaseHTTPRequestHandler):
         # 接口限流（静态资源与页面不限）
         if parsed.path.startswith("/api/") and not self._rate_ok():
             self._send(429, json.dumps({"error": "请求过于频繁，请稍后再试"}))
+            return
+        if parsed.path == "/favicon.ico":
+            # 浏览器默认会试探 /favicon.ico；之前返回 404 污染控制台。统一指向站点图标。
+            self.send_response(302)
+            self.send_header("Location", "/icon.svg")
+            self.send_header("Cache-Control", "public, max-age=86400")
+            self.send_header("X-Content-Type-Options", "nosniff")
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+            return
+        if parsed.path == "/api/default_fund":
+            # /arb 首屏专用：只读内存快照，毫秒返回，绝不触发行情抓取
+            self._send(200, json.dumps(default_fund_from_snapshot(), ensure_ascii=False),
+                       "application/json; charset=utf-8")
             return
         if parsed.path == "/manifest.json":
             self._send(200, MANIFEST_JSON, "application/manifest+json; charset=utf-8")
@@ -4777,7 +5224,7 @@ class Handler(BaseHTTPRequestHandler):
             _fp = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fish_basin.html")
             try:
                 with open(_fp, encoding="utf-8") as _f:
-                    self._send(200, _f.read().replace("</body>", SITE_ENHANCE_HTML + "</body>"), "text/html; charset=utf-8")
+                    self._send(200, _f.read(), "text/html; charset=utf-8")
             except Exception:
                 self._send(404, "Not Found", "text/plain; charset=utf-8")
             return
@@ -4840,13 +5287,16 @@ class Handler(BaseHTTPRequestHandler):
                     _cbhtml = _cf.read()
             except Exception:
                 _cbhtml = PAGE5_HTML
-            self._send(200, _cbhtml.replace("</body>", EXPORT_BAR_HTML + "</body>"), "text/html; charset=utf-8")
+            # cb.html 自身已内置导出条：避免服务端重复注入导致同一页两个 id="arbExportBar"
+            _out = (_cbhtml if 'id="arbExportBar"' in _cbhtml
+                    else _cbhtml.replace("</body>", EXPORT_BAR_HTML + "</body>"))
+            self._send(200, _out, "text/html; charset=utf-8")
             return
         if parsed.path in ("/", "/index.html", "/sector_dashboard.html", "/sector"):
             try:
                 _sp = os.path.join(os.path.dirname(os.path.abspath(__file__)), "sector_dashboard.html")
                 with open(_sp, encoding="utf-8") as _sf:
-                    self._send(200, _sf.read().replace("</body>", SITE_ENHANCE_HTML + "</body>"), "text/html; charset=utf-8")
+                    self._send(200, _sf.read(), "text/html; charset=utf-8")
             except Exception:
                 self._send(404, "Not Found", "text/plain; charset=utf-8")
             return
@@ -4930,14 +5380,18 @@ class Handler(BaseHTTPRequestHandler):
                 try:
                     data, stale = self._cached_or_stale(cache_key, Handler._API_CACHE_TTL_TOP,
                                                         lambda: serve_top_from_snapshot(date, threshold, dgate))
-                    out = dict(data); out["stale"] = stale
+                    out = dict(data); out["stale"] = bool(stale) or bool(data.get("stale"))
+                    if isinstance(out.get("rows"), list):
+                        out["rows"] = [normalize_est_row(r) for r in out["rows"] if isinstance(r, dict)]
                     self._send(200, json.dumps(out, ensure_ascii=False))
                 except Exception as e:
                     self._send(200, json.dumps({"error": str(e), "date": date}, ensure_ascii=False))
             else:
                 try:
                     data = serve_top_from_snapshot(date, threshold, dgate)
-                    out = dict(data); out["stale"] = False
+                    out = dict(data); out["stale"] = bool(data.get("stale"))
+                    if isinstance(out.get("rows"), list):
+                        out["rows"] = [normalize_est_row(r) for r in out["rows"] if isinstance(r, dict)]
                     self._send(200, json.dumps(out, ensure_ascii=False))
                 except Exception as e:
                     self._send(200, json.dumps({"error": str(e), "date": date}, ensure_ascii=False))
@@ -5014,6 +5468,32 @@ class Handler(BaseHTTPRequestHandler):
             self._send(200, json.dumps({"code": code, "symbol": sym, "rows": out}, ensure_ascii=False),
                        "application/json; charset=utf-8")
             return
+        if parsed.path == "/api/fish_model":
+            # 鱼盆页全字段在线模型：缓存新鲜直接回，过期/强制则后台重算并最多等待 10 秒
+            qs = parse_qs(parsed.query)
+            force = qs.get("force", ["0"])[0] == "1"
+            with _FISH_MODEL_LOCK:
+                now_t = time.time()
+                fresh = bool(_FISH_MODEL_CACHE["data"]) and \
+                    now_t - _FISH_MODEL_CACHE["ts"] < _FISH_MODEL_TTL
+                refreshing = _FISH_MODEL_CACHE["refreshing"]
+                if (not fresh and not refreshing) or force:
+                    _FISH_MODEL_CACHE["refreshing"] = True
+                    threading.Thread(target=_fish_refresh, daemon=True).start()
+                data = _FISH_MODEL_CACHE["data"]
+            if data is None or force:
+                for _ in range(20):
+                    with _FISH_MODEL_LOCK:
+                        if not _FISH_MODEL_CACHE["refreshing"]:
+                            data = _FISH_MODEL_CACHE["data"]
+                            break
+                    time.sleep(0.5)
+            out = dict(data or {"date": None, "ts": "", "source": "pending", "items": {}})
+            with _FISH_MODEL_LOCK:
+                out["refreshing"] = _FISH_MODEL_CACHE["refreshing"]
+                out["error"] = _FISH_MODEL_CACHE["error"]
+            self._send(200, json.dumps(out, ensure_ascii=False), "application/json; charset=utf-8")
+            return
         if parsed.path == "/api/ranking":
             qs = parse_qs(parsed.query)
             date = qs.get("date", [""])[0]
@@ -5036,10 +5516,17 @@ class Handler(BaseHTTPRequestHandler):
                 threshold = 1.5
             threshold = max(0.1, min(10.0, threshold))
             cache_key = f"rank|{date}|{threshold}|{','.join(codes)}"
+            # 云端缓存未命中时回落最近磁盘快照（纯内存读，毫秒级），不再同步全市场抓取——
+            # 后者在 Render 上常把首屏拖到 20~120 秒，且只会产出回退官方净值的缩水数据。
+            producer = (lambda: rank_fallback_from_disk(codes, date, threshold)) if CLOUD_MODE else (
+                       lambda: compute_ranking(codes, date, threshold))
             try:
-                data, stale = self._cached_or_stale(cache_key, Handler._API_CACHE_TTL_RANK,
-                                    lambda: compute_ranking(codes, date, threshold))
-                out = dict(data); out["stale"] = stale
+                data, stale = self._cached_or_stale(cache_key, Handler._API_CACHE_TTL_RANK, producer)
+                out = dict(data); out["stale"] = bool(stale) or bool(data.get("stale"))
+                # 缓存命中时可能是日更推送前的旧快照：统一补齐估值有效性标记并修掉历史荒谬估值，
+                # 否则前端会把「估算净值=官方净值」误显示为已估算。
+                if isinstance(out.get("rows"), list):
+                    out["rows"] = [normalize_est_row(r) for r in out["rows"] if isinstance(r, dict)]
                 self._send(200, json.dumps(out, ensure_ascii=False))
             except Exception as e:
                 self._send(200, json.dumps({"error": str(e), "date": date, "codes": codes}, ensure_ascii=False))
@@ -5369,7 +5856,7 @@ PIVOT_CODE_RANGES = [
 
 PIVOT_CFG = dict(
     kline_len=280,          # 每只股票拉取的日线根数（>252 用于 52 周计算）
-    max_workers=24,         # 抓取并发
+    max_workers=32,         # 抓取并发（配合 K 线源熔断+当日缓存，实测扫描提速明显；可用环境变量覆盖）
     min_price=3.0, max_price=400.0,
     min_amount_wan=5000.0,  # 当日成交额下限（万元）
     top_n=30,               # 网页展示条数上限（用户要求最多前30只）
@@ -5688,7 +6175,31 @@ def pivot_snap_batch(symbols):
 # pivot_scan 生成「trade_date=今天、picks=0」的假成功快照。
 # 策略：默认用腾讯（前复权，与回测口径一致）；连续 5 次失败且 0 成功 → 整批切新浪，
 # 避免 3803 只各打两遍请求把扫描时间翻倍。
-_PIVOT_OHLCV_SRC = {"tx_fail": 0, "tx_ok": 0}
+_PIVOT_OHLCV_SRC = {"tx_fail": 0, "tx_ok": 0, "ban_until": 0.0, "lock": threading.Lock()}
+_PIVOT_KLINE_MEM = {}          # symbol -> (ts, OHLCV)，15 分钟内复用，避免同日重复全量抓取
+_PIVOT_KLINE_LOCK = threading.Lock()
+_PIVOT_KLINE_TTL = 900
+
+
+def _pivot_tx_banned():
+    with _PIVOT_OHLCV_SRC["lock"]:
+        return time.time() < _PIVOT_OHLCV_SRC["ban_until"]
+
+
+def _pivot_tx_report(ok):
+    """腾讯 web.ifzq 在云端常年 501；连续 5 次失败且 0 成功即整批熔断 30 分钟，
+    期间 3800 只每只都直接走新浪，省掉一轮注定失败的请求（扫描耗时可降约 1/3~2/3）。"""
+    with _PIVOT_OHLCV_SRC["lock"]:
+        s = _PIVOT_OHLCV_SRC
+        if ok:
+            s["tx_fail"] = 0
+            s["tx_ok"] += 1
+            s["ban_until"] = 0.0
+        else:
+            s["tx_fail"] += 1
+            if s["tx_fail"] >= 5 and s["tx_ok"] == 0 and s["ban_until"] < time.time():
+                s["ban_until"] = time.time() + 1800
+                print("    [口袋支点] 腾讯K线连续失败且无成功样本，整批熔断 30 分钟，直走新浪")
 
 
 def _pivot_ohlcv_tencent(symbol, n):
@@ -5731,22 +6242,41 @@ def _pivot_ohlcv_sina(symbol, n):
 
 
 def pivot_fetch_ohlcv(symbol, n=None):
-    """日线 OHLCV（时间升序）：腾讯主源优先，新浪兜底。"""
+    """日线 OHLCV（时间升序）：腾讯主源优先（熔断时直跳），新浪兜底。
+    同日重复扫描命中内存缓存，不再逐只打上游。"""
     n = n or PIVOT_CFG["kline_len"]
     _min = max(30, int(n * 0.5))
-    try:
-        k = _pivot_ohlcv_tencent(symbol, n)
-        if len(k.get("close", [])) >= _min:
-            return k
-    except Exception:
-        pass
+    _now = time.time()
+    with _PIVOT_KLINE_LOCK:
+        _c = _PIVOT_KLINE_MEM.get(symbol)
+        if _c and (_now - _c[0]) < _PIVOT_KLINE_TTL:
+            return _c[1]
+
+    def _store(k):
+        with _PIVOT_KLINE_LOCK:
+            _PIVOT_KLINE_MEM[symbol] = (time.time(), k)
+            if len(_PIVOT_KLINE_MEM) > 6000:
+                _PIVOT_KLINE_MEM.clear()
+        return k
+
+    if not _pivot_tx_banned():
+        try:
+            k = _pivot_ohlcv_tencent(symbol, n)
+            if len(k.get("close", [])) >= _min:
+                _pivot_tx_report(True)
+                return _store(k)
+            _pivot_tx_report(False)
+        except Exception:
+            _pivot_tx_report(False)
     try:
         k = _pivot_ohlcv_sina(symbol, n)
         if len(k.get("close", [])) >= _min:
-            return k
+            return _store(k)
     except Exception:
         pass
-    return _pivot_ohlcv_tencent(symbol, n)
+    # 两个源都失败：返回空序列即可，绝不再打第三次腾讯（旧实现会白打一轮）；
+    # 空结果同样进缓存，避免同日重复扫描对坏标的反复重试。
+    return _store(dict(date=[], open=[], high=[], low=[], close=[], volume=[]))
 
 
 def pivot_universe():
@@ -6479,6 +7009,206 @@ def main():
         httpd.serve_forever()
     except KeyboardInterrupt:
         print("\n已停止。")
+
+
+# ==================== 鱼盆页在线模型 /api/fish_model ====================
+# 2026-12-06：把 gen_fish_model.py 的算法搬进服务端，线上直接抓 K 线算全字段，
+# 以后不再需要手动推送 fish_model.json / fish_snapshot.json。
+# 与前端 computeModel() / gen_fish_model.py 的计算口径保持完全一致。
+import math as _fish_math
+
+_FISH_MODEL_CACHE = {"ts": 0.0, "data": None, "refreshing": False, "error": ""}
+_FISH_MODEL_LOCK = threading.Lock()
+_FISH_MODEL_TTL = 3600  # 1 小时内直接复用缓存，避免每次打开页面都重算 50 只 ETF
+
+
+def _fish_http_json(url, timeout=18):
+    req = urllib.request.Request(url, headers={
+        "User-Agent": "Mozilla/5.0", "Referer": "https://quote.eastmoney.com/"})
+    with urllib.request.urlopen(req, timeout=timeout) as r:
+        return json.loads(r.read().decode("utf-8", "replace"))
+
+
+def _fish_http_text(url, timeout=15, encoding="gbk"):
+    req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
+    with urllib.request.urlopen(req, timeout=timeout) as r:
+        return r.read().decode(encoding, "replace")
+
+
+def _fish_bars(code, days=340):
+    """返回 [(close, volume), ...] 升序。腾讯 ifzq 带量，新浪兜底。"""
+    try:
+        j = _fish_http_json(
+            "https://web.ifzq.gtimg.cn/appstock/app/fqkline/get?param=%s,day,,,%d,qfq" % (code, days), 22)
+        node = ((j or {}).get("data") or {}).get(code) or {}
+        arr = node.get("qfqday") or node.get("day") or []
+        bars = [(float(r[2]), float(r[5])) for r in arr if len(r) >= 6]
+        if len(bars) >= 60:
+            return bars
+    except Exception:
+        pass
+    try:
+        j = _fish_http_json(
+            "https://money.finance.sina.com.cn/quotes_service/api/json_v2.php/"
+            "CN_MarketData.getKLineData?symbol=%s&scale=240&ma=5&datalen=%d" % (code, days))
+        bars = [(float(d["close"]), float(d["volume"])) for d in j if d.get("close")]
+        if len(bars) >= 60:
+            return bars
+    except Exception:
+        pass
+    return []
+
+
+def _fish_quotes(codes):
+    """腾讯批量实时行情 {code: {price, change}}。"""
+    out = {}
+    try:
+        txt = _fish_http_text("https://qt.gtimg.cn/q=" + ",".join(codes), 15, "gbk")
+        for line in txt.split(";"):
+            m = re.match(r'v_([a-z]{2}\d{6})="([^"]*)"', line.strip())
+            if not m:
+                continue
+            code, body = m.group(1).lower(), m.group(2)
+            parts = body.split("~")
+            if len(parts) < 5:
+                continue
+            try:
+                price, prev = float(parts[3]), float(parts[4])
+            except ValueError:
+                continue
+            if prev > 0:
+                out[code] = {"price": round(price, 4),
+                             "change": round((price - prev) / prev * 100, 2)}
+    except Exception:
+        pass
+    return out
+
+
+def _fish_compute(price, bars):
+    """与 gen_fish_model.py compute_model() 完全一致。bars=[(close, vol), ...] 升序。"""
+    if not bars or len(bars) < 60:
+        return None
+    closes = [b[0] for b in bars]
+    vols = [b[1] for b in bars]
+    last_close = closes[-1]
+    price = price if (price is not None and price > 0) else last_close
+
+    def ma(arr, w):
+        s = arr[-w:]
+        return sum(s) / len(s)
+
+    ma5, ma20, ma60 = ma(closes, 5), ma(closes, 20), ma(closes, 60)
+    baseline = ma20 * 0.6 + ma60 * 0.4
+    dev = (price - baseline) / baseline * 100 if baseline else 0
+    today_vol = vols[-1]
+    avg_prev5 = sum(vols[-6:-1]) / len(vols[-6:-1]) if vols[-6:-1] else 0
+    vol_ratio = today_vol / avg_prev5 if avg_prev5 else 1
+    win = closes[-600:]
+    pe = round(sum(1 for x in win if x <= price) / len(win) * 100) if win else 50
+
+    if dev > 2:
+        status = '跳出盆外'
+    elif dev > 0.5:
+        status = '盆沿上方'
+    elif dev >= -0.5:
+        status = '盆沿试探'
+    elif dev >= -2:
+        status = '盆内游动'
+    else:
+        status = '盆底深水区'
+
+    slope = (ma20 - ma60) / ma60 if ma60 else 0
+    align = 1 if (ma5 > ma20 and ma20 > ma60) else (-1 if (ma5 < ma20 and ma20 < ma60) else 0)
+    f1 = align * 0.6 + max(-1, min(1, slope * 20)) * 0.4
+    recent20 = closes[-21:-1]
+    hh, ll = max(recent20), min(recent20)
+    if price > hh:
+        f2 = min(1, (price - hh) / (hh or 1) * 50 + 0.5)
+    elif price < ll:
+        f2 = -min(1, (ll - price) / (ll or 1) * 50 + 0.5)
+    else:
+        f2 = (price - ll) / ((hh - ll) or 1) * 0.6 - 0.3
+    if vol_ratio > 1.2 and price >= ma20:
+        f3 = 0.6
+    elif vol_ratio > 1:
+        f3 = 0.3
+    elif vol_ratio < 0.8:
+        f3 = -0.3
+    else:
+        f3 = 0
+    var20 = sum((c - ma20) ** 2 for c in closes[-20:]) / 20
+    band = _fish_math.sqrt(var20) / ma20 if ma20 else 0
+    f4 = max(-1, min(1, (0.05 - band) / 0.04))
+    score = 0.4 * f1 + 0.3 * f2 + 0.2 * f3 + 0.1 * f4
+
+    trend = '震荡中'
+    if score > 0.6 and price > ma20:
+        trend = '确立多头'
+    elif score < -0.6 and price < ma20:
+        trend = '确立空头'
+    if score > 0.3:
+        signal, detail = ('趋势趋多', '突破确认') if price > hh else ('偏多', '蓄势待跳')
+    elif score < -0.3:
+        signal, detail = ('趋势趋空', '破位确认') if price < ll else ('偏空', '临界转弱')
+    else:
+        signal, detail = '震荡', ''
+
+    return {
+        "ma5": round(ma5, 3), "ma20": round(ma20, 3), "dev": round(dev, 2),
+        "volRatio": round(vol_ratio, 2), "pe": pe, "status": status, "trend": trend,
+        "signal": signal, "signalDetail": detail,
+    }
+
+
+def _fish_refresh():
+    """后台重算全部 ETF 模型；成功写入缓存，失败只记错误不覆盖旧数据。"""
+    global _FISH_MODEL_CACHE
+    try:
+        path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fish_basin.html")
+        with open(path, encoding="utf-8") as f:
+            html = f.read()
+        m = re.search(r"DEFAULT_ETFS\s*=\s*(\[.*?\]);", html, re.S)
+        if not m:
+            raise RuntimeError("fish_basin.html 未找到 DEFAULT_ETFS")
+        etfs = json.loads(m.group(1))
+        codes = [e["code"] for e in etfs]
+        quotes = _fish_quotes(codes)
+
+        def work(e):
+            code = e["code"]
+            bars = _fish_bars(code)
+            if len(bars) < 60:
+                return code, None
+            q = quotes.get(code)
+            model = _fish_compute(q["price"] if q else None, bars)
+            if not model:
+                return code, None
+            model["price"] = round(bars[-1][0], 4)
+            if q:
+                model["change"] = q["change"]
+            elif len(bars) >= 2:
+                model["change"] = round((bars[-1][0] - bars[-2][0]) / bars[-2][0] * 100, 2)
+            else:
+                model["change"] = 0
+            return code, model
+
+        items = {}
+        with ThreadPoolExecutor(max_workers=8) as ex:
+            for code, model in ex.map(work, etfs):
+                items[code] = model
+        ok = sum(1 for v in items.values() if v)
+        if ok < 5:
+            raise RuntimeError("只有 %d 只 ETF 取数成功，放弃覆盖缓存" % ok)
+        now = datetime.now()
+        snap = {
+            "date": now.strftime("%Y-%m-%d"), "ts": now.strftime("%Y-%m-%d %H:%M"),
+            "source": "online(tencent/em/sina kline + tencent quote)", "items": items,
+        }
+        with _FISH_MODEL_LOCK:
+            _FISH_MODEL_CACHE.update(ts=time.time(), data=snap, refreshing=False, error="")
+    except Exception as e:
+        with _FISH_MODEL_LOCK:
+            _FISH_MODEL_CACHE.update(refreshing=False, error=str(e))
 
 
 if __name__ == "__main__":

@@ -620,34 +620,46 @@
     // fish_model.json 含全部模型字段（pe/ma5/dev/volRatio/status/trend/signal），
     // 由 gen_fish_model.py 服务端用公开 ETF K线+行情算好，线上直接全字段刷新。
     async function loadModel() {
-      try {
-        const r = await fetch('fish_model.json', { cache: 'no-store' });
-        if (!r.ok) return false;
-        const j = await r.json();
-        if (!j || !j.items) return false;
-        const map = {};
-        etfs.forEach(e => { map[e.code.toLowerCase()] = e; });
-        let cnt = 0;
-        Object.keys(j.items).forEach(code => {
-          const it = j.items[code];
-          const e = map[code.toLowerCase()];
-          if (!e || !it) return;
-          if (isFinite(it.change)) e.change = it.change;
-          if (isFinite(it.price)) e.changePrice = it.price;
-          if (it.status && it.trend && it.signal) {
-            e.pe = it.pe; e.ma5 = it.ma5; e.dev = it.dev; e.volRatio = it.volRatio;
-            if (isFinite(it.ma20)) e.ma20 = it.ma20;
-            e.status = it.status; e.trend = it.trend; e.signal = it.signal; e.signalDetail = it.signalDetail || '';
-            cnt++;
+      // 2026-12-06：优先走服务端在线模型（不用再手动推 JSON），失败回退仓库静态快照
+      const apiBase = (location.protocol === 'file:') ? 'http://localhost:8000' : '';
+      const sources = [
+        { url: apiBase + '/api/fish_model', live: true },
+        { url: 'fish_model.json', live: false }
+      ];
+      for (const src of sources) {
+        try {
+          const r = await fetch(src.url, { cache: 'no-store' });
+          if (!r.ok) continue;
+          const j = await r.json();
+          if (!j || !j.items) continue;
+          const map = {};
+          etfs.forEach(e => { map[e.code.toLowerCase()] = e; });
+          let cnt = 0;
+          Object.keys(j.items).forEach(code => {
+            const it = j.items[code];
+            const e = map[code.toLowerCase()];
+            if (!e || !it) return;
+            if (isFinite(it.change)) e.change = it.change;
+            if (isFinite(it.price)) e.changePrice = it.price;
+            if (it.status && it.trend && it.signal) {
+              e.pe = it.pe; e.ma5 = it.ma5; e.dev = it.dev; e.volRatio = it.volRatio;
+              if (isFinite(it.ma20)) e.ma20 = it.ma20;
+              e.status = it.status; e.trend = it.trend; e.signal = it.signal; e.signalDetail = it.signalDetail || '';
+              cnt++;
+            }
+          });
+          // 后台还在算：15 秒后再拉一次，首屏先用静态快照顶住
+          if (src.live && (j.refreshing || cnt === 0) && !window._fishRetryScheduled) {
+            window._fishRetryScheduled = true;
+            setTimeout(() => { window._fishRetryScheduled = false; loadModel(); }, 15000);
           }
-        });
-        if (cnt > 0) {
-          saveEtfs(); applyFilters(); computeStats();
-          if (j.date) document.getElementById('dataDate').textContent = j.date;
-          setLastUpdate('已载入模型快照 ' + (j.date || '') + ' ' + (j.ts || '').slice(11) + ' · ' + cnt + ' 只', false);
-          return true;
-        }
-      } catch (e) { /* file:// 或非同域时静默 */ }
+          if (cnt > 0) {
+            saveEtfs(); applyFilters(); computeStats();
+            setLastUpdate((src.live ? '在线模型' : '模型快照') + ' ' + (j.date || '') + ' ' + (j.ts || '').slice(11) + ' · ' + cnt + ' 只', false);
+            return true;
+          }
+        } catch (e) { /* 换下一个来源兜底 */ }
+      }
       return false;
     }
     // 兜底：仅刷新涨幅（fish_snapshot.json）
@@ -670,7 +682,6 @@
         });
         if (cnt > 0) {
           saveEtfs(); applyFilters(); computeStats();
-          if (j.date) document.getElementById('dataDate').textContent = j.date;
           setLastUpdate('已载入收盘快照 ' + (j.date || '') + ' ' + (j.ts || '').slice(11) + ' · ' + cnt + ' 只', false);
           return true;
         }
@@ -1083,22 +1094,7 @@
       try {
         const data = JSON.parse(document.getElementById('ioText').value.trim());
         if (!Array.isArray(data) || data.length === 0) throw new Error('数据格式错误');
-        // 规范化：缺失字段补默认值，避免后续 toFixed 抛错导致表格中断
-        const num=(v,d)=> (v!=null && isFinite(v)) ? Number(v) : d;
-        etfs = data.filter(e => e && e.code).map(e => ({
-          ...e,
-          change: num(e.change, 0),
-          pe: num(e.pe, 0),
-          changePrice: (e.changePrice!=null && isFinite(e.changePrice)) ? Number(e.changePrice) : null,
-          ma5: num(e.ma5, 0),
-          ma20: (e.ma20!=null && isFinite(e.ma20)) ? Number(e.ma20) : null,
-          dev: num(e.dev, 0),
-          volRatio: num(e.volRatio, 0),
-          name: e.name || plainCode(e.code),
-          status: e.status || '—',
-          signal: e.signal || '—',
-          trend: e.trend || '—'
-        }));
+        etfs = data;
         saveEtfs();
         applyFilters();
         computeStats();
@@ -1205,7 +1201,7 @@
     markSortHead();   // 默认按偏离度(dev)降序，先标记表头箭头
     applyFilters();
     computeStats();
-    // 日期由数据文件(j.date)回填；加载失败时保留 HTML 预设的真实快照日期，不伪装成今天
+    document.getElementById('dataDate').textContent = new Date().toISOString().slice(0, 10);
     loadModel().then(ok => { if (!ok) loadSnapshot(); }); // 优先全模型快照，失败兜底涨幅快照
 
     // 解释卡片折叠

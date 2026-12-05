@@ -25,7 +25,7 @@ body{font-family:-apple-system,BlinkMacSystemFont,"Microsoft YaHei","Segoe UI",s
 .tzline{font-size:13px;color:var(--muted);background:var(--input-bg);border:1px solid var(--border);border-radius:8px;padding:7px 12px;margin:6px 0 14px}
 .tzline b{color:var(--text)}
 .titles{flex:1;min-width:0}
-h1{font-size:21px;margin:0 0 4px;color:var(--title)}
+h1{font-size:22px;margin:0 0 4px;color:var(--title)}
 .sub{color:var(--muted);font-size:13px;margin-bottom:14px}
 .top-actions{display:flex;align-items:flex-start;gap:8px;flex:none}
 .theme-btn{background:var(--panel);color:var(--title);border:1px solid var(--border);border-radius:8px;padding:8px 12px;font-size:14px;font-weight:600;cursor:pointer;display:flex;align-items:center;gap:6px;white-space:nowrap;flex:none}
@@ -37,13 +37,14 @@ a.theme-btn{text-decoration:none}
 .topnav .navlink{display:inline-flex;align-items:center;background:var(--panel);color:var(--text);border:1px solid var(--border);border-radius:8px;padding:6px 12px;font-size:13.5px;font-weight:600;text-decoration:none;white-space:nowrap;flex:none;cursor:pointer}
 .topnav .navlink:hover{border-color:var(--btn);color:var(--btn)}
 .topnav .navlink.active{background:var(--btn);border-color:var(--btn);color:#fff}
+.topnav .navspacer{flex:1 1 auto}
 .topnav .navtheme{margin-left:6px}
 /* 站点品牌（需求12） */
 .topnav .brand{display:inline-flex;align-items:center;gap:6px;background:transparent;border:none;color:var(--text);text-decoration:none;font-weight:800;font-size:14px;white-space:nowrap;flex:none;cursor:pointer;padding:6px 8px;margin-right:2px}
 .topnav .brand:hover{color:var(--btn)}
 .topnav .brand svg{width:20px;height:20px;flex:none}
 /* 主题切换小块：标题行右侧（替代导航栏按钮，避免手机端占一行/挡标题） */
-.theme-mini{flex:none;align-self:flex-start;margin-left:auto;border:1px solid var(--border);background:var(--panel);color:var(--title);border-radius:6px;padding:2px 8px;font-size:12px;line-height:1.3;cursor:pointer;font-family:inherit}
+.theme-mini{flex:none;align-self:flex-start;margin-left:auto;border:1px solid var(--border);background:var(--panel);color:var(--title);border-radius:8px;padding:2px 8px;font-size:12px;font-weight:600;line-height:1.3;cursor:pointer;font-family:inherit}
 .theme-mini:hover{border-color:var(--btn);color:var(--btn)}
 .stale-badge{display:inline-flex;align-items:center;gap:5px;font-size:12px;font-weight:600;line-height:1;padding:5px 9px;border-radius:7px;background:color-mix(in srgb,var(--est) 12%,transparent);color:var(--est);border:1px solid color-mix(in srgb,var(--est) 35%,transparent);white-space:nowrap;flex:none;animation:stalePulse 1.4s ease-in-out infinite}
 .stale-badge .dot{width:6px;height:6px;border-radius:50%;background:var(--est);flex:none}
@@ -117,10 +118,15 @@ code{background:var(--code-bg);padding:2px 6px;border-radius:4px;color:var(--cod
 .hist-empty{color:var(--muted);font-size:12px;padding:12px;text-align:center}
 /* 响应式布局：窄屏（手机）自适应 */
 @media (max-width:760px){
-  body{padding:12px;padding-top:max(82px,env(safe-area-inset-top))}
-  /* 手机端顶栏导航拆两行（每行约5个链接），不再横向滚动 */
-  .topnav{flex-wrap:wrap;overflow-x:visible;gap:5px;padding:6px 8px}
-  .topnav .navlink{padding:4px 8px;font-size:12px}
+  /* 与全站（自选池/行业轮动等）手机端顶栏像素对齐：gap/padding/字号/圆角完全一致 */
+  /* +32px 使手机端标题起点与全站其它页面（约 y=82）对齐，避免顶栏折行后贴住标题 */
+  body{padding:12px;padding-top:calc(var(--nav-h,56px) + 32px)}
+  /* 顶栏折行高度由 JS 动态测量写入 --nav-h，不再写死 82px（新增两个入口后会多折一行） */
+  .topnav{flex-wrap:wrap;overflow-x:visible;gap:2px;padding:2px 4px}
+  .topnav .navlink{padding:2px 5px;font-size:11px;border-radius:5px}
+  .topnav .brand{padding:2px 4px;font-size:12px;gap:3px}
+  .topnav .brand svg{display:none}
+  .topnav .navspacer{display:none}
   .topbar{flex-direction:row;align-items:flex-start;gap:8px}
   .top-actions{align-self:stretch;flex-wrap:wrap;gap:6px;width:100%}
   .top-actions .theme-btn,.top-actions a.theme-btn{flex:0 0 auto}
@@ -129,7 +135,7 @@ code{background:var(--code-bg);padding:2px 6px;border-radius:4px;color:var(--cod
   .panel{flex-direction:column;align-items:stretch;gap:10px}
   .field{width:100%}
   .field input,.field textarea,.field select{width:100%}
-  button:not(.arb-exp-btn):not(.theme-mini){width:100%}
+  button:not(.theme-mini){width:100%}
   .fund-title{margin-left:0;margin-top:2px;font-size:18px}
   h1{font-size:18px}
   .sub{font-size:12px}
@@ -167,11 +173,22 @@ code{background:var(--code-bg);padding:2px 6px;border-radius:4px;color:var(--cod
 .summary{margin:8px 0}
 .ops{display:flex;align-items:center;gap:10px;margin:10px 0}
 
+  /* ---- 导出表格/图片 浮动条（来源：公众号 航城大叔） ---- */
+  #arbExportBar{position:fixed;right:14px;bottom:14px;z-index:3000;display:flex;gap:8px;flex-wrap:nowrap}
+  .arb-exp-btn{background:#161f2c;color:#e6edf7;border:1px solid #1f2d3d;border-radius:8px;padding:8px 12px;font-size:13px;font-weight:600;cursor:pointer;box-shadow:0 2px 10px rgba(0,0,0,.3);font-family:inherit;width:auto;min-width:0;flex:0 0 auto;white-space:nowrap;line-height:1.2}
+  .arb-exp-btn:hover{border-color:#2dd4bf;color:#2dd4bf}
+  [data-theme="light"] .arb-exp-btn{background:#fffdf8;color:#2a2418;border-color:#e3d9c6;box-shadow:0 2px 10px rgba(120,90,40,.12)}
+  [data-theme="light"] .arb-exp-btn:hover{border-color:#0d9488;color:#0d9488}
+
 </style></head><body>
+<div id="arbExportBar">
+  <button class="arb-exp-btn" data-act="csv">⬇ 导出表格</button>
+  <button class="arb-exp-btn" data-act="img">🖼 导出图片</button>
+</div>
 <div class="wrap">
 <div class="topbar">
   <div class="titles">
-    <h1>可转债 <span class="ver">V1.0</span></h1>
+    <h1>可转债套利 <span class="ver">V1.0</span></h1>
     <div class="sub">转股溢价率 &lt; 0（折价）即具备"买入转债 + 融券卖空正股 + 转股"的折价套利条件；榜单按套利收益率降序取前 10。</div>
   </div>
   <button id="themeBtn" class="theme-mini" onclick="toggleTheme()" title="切换主题"><span id="themeIcon">🌙</span></button>
@@ -182,8 +199,8 @@ code{background:var(--code-bg);padding:2px 6px;border-radius:4px;color:var(--cod
     <a class="navlink" href="/ranking">溢价表</a>
     <a class="navlink" href="/top">LOF</a>
     <a class="navlink" href="/pivot">口袋支点</a><a class="navlink" href="/xlj">寻龙诀</a>
-    <a class="navlink active" href="/cb">可转债</a>
-    <a class="navlink" href="/watch">自选池</a>
+    <a class="navlink active" href="/cb">可转债</a><a class="navlink" href="/watch">自选池</a>
+    <span class="navspacer"></span>
   </div>
 </div>
   <div id="tbl" class="tablebox"></div>
@@ -210,6 +227,8 @@ code{background:var(--code-bg);padding:2px 6px;border-radius:4px;color:var(--cod
 <script>
 var cbTimer = null;
 function fmt(x, d){ if(x===null||x===undefined||x==="") return "-"; var n=Number(x); if(isNaN(n)) return x; return n.toFixed(d===undefined?2:d); }
+// 2026-12-06：东财 kzz 详情页已 404，统一改用腾讯行情页（沪市 6/11 开头，深市 0/3/12 开头）
+function symOf(code){ var c=String(code||'').trim(); return /^(6|11)/.test(c) ? 'sh'+c : 'sz'+c; }
 function isFri(s){ try{ return new Date(s.replace(/-/g,'/')).getDay()===5; }catch(e){ return false; } }
 function applyTheme(t){
   document.documentElement.setAttribute('data-theme', t);
@@ -286,12 +305,12 @@ function render(d){
       var disc = p.is_discount;
       var rateCls = p.arb>=0 ? "pos" : "neg";
       return '<tr class="row-hover">'
-        + '<td><a class="codelink" href="https://quote.eastmoney.com/kzz/'+p.market+p.code+'.html" target="_blank">'+p.name+'</a><span class="c-sub">'+p.code+'</span></td>'
+        + '<td><a class="codelink" href="https://gu.qq.com/'+p.market+p.code+'" target="_blank" rel="noopener">'+p.name+'</a><span class="c-sub">'+p.code+'</span></td>'
         + '<td class="num">'+fmt(p.price)+'</td>'
         + '<td class="num">'+fmt(p.convert_value)+'</td>'
         + '<td class="num '+(p.premium>=0?"pos":"neg")+'">'+fmt(p.premium)+'%</td>'
         + '<td class="num '+rateCls+'"><b>'+fmt(p.arb)+'%</b></td>'
-        + '<td><a class="codelink" href="https://quote.eastmoney.com/'+p.market+p.stock_code+'.html" target="_blank">'+p.stock_name+'</a><span class="c-sub">'+p.stock_code+'</span></td>'
+        + '<td><a class="codelink" href="https://gu.qq.com/'+p.market+p.stock_code+'" target="_blank" rel="noopener">'+p.stock_name+'</a><span class="c-sub">'+p.stock_code+'</span></td>'
         + '<td class="num">'+fmt(p.double_low)+'</td>'
         + '<td>'+fmtConvStart(p.convert_start)+'</td>'
         + '<td><span class="badge '+(disc?"disc":"crit")+'">'+(disc?"折价":"临界")+'</span></td>'
@@ -337,11 +356,11 @@ function renderCbHist(){
     var sc=String(r.stock_code||'');
     return '<tr>'
       +'<td>'+esc(r.date)+'</td>'
-      +'<td><a class="codelink" href="https://quote.eastmoney.com/kzz/'+esc(r.code)+'.html" target="_blank" rel="noopener">'+esc(r.code)+'</a></td>'
+      +'<td><a class="codelink" href="https://gu.qq.com/'+symOf(r.code)+'" target="_blank" rel="noopener">'+esc(r.code)+'</a></td>'
       +'<td class="l">'+esc(r.name||'')+'</td>'
       +'<td>'+fmt(r.price)+'</td>'
       +'<td>'+fmt(r.lp)+'</td>'
-      +'<td class="l"><a class="codelink" href="https://quote.eastmoney.com/'+esc(sc)+'.html" target="_blank" rel="noopener">'+esc(r.stock_name||'')+'</a></td>'
+      +'<td class="l"><a class="codelink" href="https://gu.qq.com/'+symOf(sc)+'" target="_blank" rel="noopener">'+esc(r.stock_name||'')+'</a></td>'
       +'<td class="'+(arbCls||'l')+'">'+(r.arb==null?'—':fmt(r.arb)+'%')+'</td>'
       +'<td class="'+chgCls+'">'+(chg==null?'—':fmt(chg)+'%')+'</td>'
       +'</tr>';
@@ -360,6 +379,74 @@ function rescan(){
   initTheme();
   window.addEventListener('DOMContentLoaded',function(){try{applyTheme(document.documentElement.getAttribute('data-theme')||'dark');}catch(e){}});
   load();
+})();
+</script>
+<script>
+(function(){
+  var SOURCE='公众号 航城大叔';
+  var bar=document.getElementById('arbExportBar'); if(!bar) return;
+  function getTable(){
+    var ids=['tbl','grid','etfTbl'];
+    for(var i=0;i<ids.length;i++){var el=document.getElementById(ids[i]); if(el){ return el.tagName==='TABLE'?el:(el.querySelector('table')||null);} }
+    return null;
+  }
+  function stamp(){var d=new Date();function p(n){return (n<10?'0':'')+n;}return d.getFullYear()+p(d.getMonth()+1)+p(d.getDate())+'_'+p(d.getHours())+p(d.getMinutes())+p(d.getSeconds());}
+  function download(name,content,mime){var b=new Blob([content],{type:mime});var a=document.createElement('a');a.href=URL.createObjectURL(b);a.download=name;a.click();setTimeout(function(){try{URL.revokeObjectURL(a.href);}catch(e){}},2000);}
+  function csvFromTable(t){var rows=t.querySelectorAll('tr');var out=['来源：'+SOURCE];for(var i=0;i<rows.length;i++){var cells=rows[i].querySelectorAll('th,td');var r=[];for(var j=0;j<cells.length;j++){var txt=(cells[j].innerText||'').replace(/\s+/g,' ').replace(/"/g,'""').trim();r.push('"'+txt+'"');}out.push(r.join(','));}return String.fromCharCode(65279)+out.join('\n');}
+  function exportCsv(){var t=getTable();if(!t){alert('未找到表格数据');return;}download('fund_arb_'+stamp()+'.csv',csvFromTable(t),'text/csv;charset=utf-8');}
+  function isDark(c){var m=c.match(/\d+/g);if(!m)return true;var r=+m[0],g=+m[1],b=+m[2];return (0.299*r+0.587*g+0.114*b)<128;}
+  function cellColor(cell, fg, dark){
+  // 导出图片颜色与网页一致：看涨(多头/趋多)红系，看跌(空头/趋空)绿系，中性灰
+  var upC=dark?'#ff6b6e':'#d93026', downC=dark?'#2dd4a7':'#13855c';
+  try{
+    var els=cell.querySelectorAll('span,b,strong');
+    for(var i=0;i<els.length;i++){
+      var cc=getComputedStyle(els[i]).color;
+      if(cc && cc!=='transparent' && cc!=='rgba(0, 0, 0, 0)' && cc!==fg){return cc;}
+    }
+  }catch(e){}
+  var t=(cell.innerText||'').replace(/\s+/g,' ').trim();
+  if(/确立多头|趋势趋多|多头|趋多|突破|强势|向上|看涨|↑|▲/.test(t)) return upC;
+  if(/确立空头|趋势趋空|空头|趋空|弱势|背离|向下|看跌|↓|▼/.test(t)) return downC;
+  var m=t.match(/([+-]\d+(?:\.\d+)?)%/);
+  if(m) return (parseFloat(m[1])>=0)?upC:downC;
+  try{return getComputedStyle(cell).color;}catch(e){return fg;}
+}
+  function exportImage(){var t=getTable();if(!t){alert('未找到表格数据');return;}var rows=Array.prototype.slice.call(t.querySelectorAll('tr'));if(!rows.length){alert('表格为空');return;}
+    var colCount=0;rows.forEach(function(r){colCount=Math.max(colCount,r.children.length);});
+    var pad=10,fs=13,headerH=36,rowH=30,titleH=46,footerH=30,scale=2;
+    var widths=[];for(var c=0;c<colCount;c++){var max=44;rows.forEach(function(r){var cell=r.children[c];if(!cell)return;var txt=(cell.innerText||'').replace(/\s+/g,' ').trim();var w=Math.min(txt.length*fs*0.62+pad*2,300);if(w>max)max=w;});widths.push(max);}
+    var totalW=widths.reduce(function(a,b){return a+b;},0);
+    var totalH=titleH+headerH+(rows.length-1)*rowH+footerH+8;
+    var canvas=document.createElement('canvas');canvas.width=totalW*scale;canvas.height=totalH*scale;
+    var ctx=canvas.getContext('2d');ctx.scale(scale,scale);
+    var dark=isDark(getComputedStyle(document.body).backgroundColor);
+    var bg=dark?'#0d1117':'#ffffff';var fg=dark?'#e6edf7':'#1e293b';var line=dark?'#1f2d3d':'#e2e8f0';var headBg=dark?'#161f2c':'#f0f4f8';
+    ctx.fillStyle=bg;ctx.fillRect(0,0,totalW,totalH);
+    ctx.textBaseline='middle';ctx.textAlign='left';
+    ctx.fillStyle=fg;ctx.font='bold 16px sans-serif';ctx.fillText(document.title||'基金数据',14,titleH/2);
+    var y=titleH;ctx.fillStyle=headBg;ctx.fillRect(0,y,totalW,headerH);
+    var x=0;for(var c=0;c<colCount;c++){var hcell=rows[0].children[c];var htxt=hcell?(hcell.innerText||'').replace(/\s+/g,' ').trim():'';ctx.fillStyle=fg;ctx.font='bold '+fs+'px sans-serif';ctx.fillText(htxt,x+pad,y+headerH/2);x+=widths[c];}
+    ctx.strokeStyle=line;ctx.beginPath();ctx.moveTo(0,y+headerH);ctx.lineTo(totalW,y+headerH);ctx.stroke();
+    y+=headerH;
+    for(var i=1;i<rows.length;i++){var rr=rows[i];x=0;for(var c=0;c<colCount;c++){var cell=rr.children[c];if(!cell)continue;var txt=(cell.innerText||'').replace(/\s+/g,' ').trim();ctx.fillStyle=cellColor(cell,fg,dark);ctx.font=fs+'px sans-serif';ctx.textAlign='left';ctx.fillText(txt,x+pad,y+rowH/2);ctx.strokeStyle=line;ctx.beginPath();ctx.moveTo(x,y);ctx.lineTo(x,y+rowH);ctx.stroke();x+=widths[c];}
+      ctx.strokeStyle=line;ctx.beginPath();ctx.moveTo(0,y+rowH);ctx.lineTo(totalW,y+rowH);ctx.stroke();y+=rowH;}
+    ctx.fillStyle=fg;ctx.font=fs+'px sans-serif';ctx.textAlign='left';ctx.fillText('来源：'+SOURCE+'　导出时间：'+new Date().toLocaleString('zh-CN'),14,y+footerH/2);
+    try{var a=document.createElement('a');a.href=canvas.toDataURL('image/png');a.download='fund_arb_'+stamp()+'.png';a.click();}catch(e){alert('导出图片失败：'+e.message);}
+  }
+  bar.querySelectorAll('.arb-exp-btn').forEach(function(b){b.addEventListener('click',function(){var act=b.getAttribute('data-act');if(act==='csv')exportCsv();else if(act==='img')exportImage();});});
+})();
+</script>
+
+<script>
+// 手机端固定顶栏折行高度动态测量：与全站其它页面一致，避免新增导航入口后遮挡标题与主题按钮
+(function(){
+  function sync(){var n=document.querySelector('.topnav'); if(!n) return;
+    document.documentElement.style.setProperty('--nav-h',((n.offsetHeight||56)+2)+'px');}
+  window.addEventListener('resize',sync);
+  window.addEventListener('orientationchange',function(){setTimeout(sync,200);});
+  if(document.readyState!=='loading') sync(); else document.addEventListener('DOMContentLoaded',sync);
+  window.addEventListener('load',function(){sync();setTimeout(sync,300);});
 })();
 </script>
 <script>

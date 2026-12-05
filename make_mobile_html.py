@@ -321,7 +321,7 @@ def prep_page(html, tab):
         html = html.replace('<script src="watchlist.js"></script>',
                             "<script>\n" + load("watchlist.js") + "\n</script>", 1)
     # 3) BASE：file:// 指向 localhost 的写法在手机上必然失败，统一改线上
-    html = re.sub(r"\(location\.protocol===['\"]file:['\"]\)\s*\?\s*['\"]http://localhost:8000['\"]\s*:\s*['\"]['\"]",
+    html = re.sub(r"\(location\.protocol\s*===\s*['\"]file:['\"]\)\s*\?\s*['\"]http://localhost:8000['\"]\s*:\s*['\"]['\"]",
                   "'" + ONLINE + "'", html)
     # 4) 取数地址改写为 FAB_BASE 绝对地址（便于统一拦截/缓存）
     html = re.sub(r"fetch\(\s*(?:BASE|window\.FAB_BASE)\s*\+\s*(['\"])/api/", r"fetch(window.FAB_BASE+\1/api/", html)
@@ -335,6 +335,7 @@ def prep_page(html, tab):
         html = html.replace("fetch('" + ORIGIN + "/" + snap, "fetch(window.FAB_BASE+'/" + snap)
     # 5) 提示文案里的 localhost 在手机版语境下改为通用说法
     html = html.replace("实时刷新需在本地 localhost:8000 环境使用", "实时刷新需在桌面端本地环境使用")
+    html = html.replace("实时刷新请在本地 localhost:8000 使用", "实时刷新请在桌面端本地环境使用")
     # 6) ?code= 读取兼容：srcdoc 无 query，由外壳注入 window.__QS__
     html = html.replace("location.search", "(window.__QS__||location.search)")
     # 7) 头部注入「版式归一 CSS + shim」（必须在页面脚本前执行）
