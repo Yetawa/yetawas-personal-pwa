@@ -62,16 +62,13 @@ header{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:14p
 @media(max-width:760px){.cols-2,.cols-3{grid-template-columns:1fr}}
 
 /* index chips */
-.idx-row{display:grid;grid-template-columns:repeat(5,1fr);gap:10px}
-@media(max-width:1000px){.idx-row{grid-template-columns:repeat(4,1fr)}}
+.idx-row{display:grid;grid-template-columns:repeat(6,1fr);gap:10px}
 @media(max-width:860px){.idx-row{grid-template-columns:repeat(3,1fr)}}
-@media(max-width:460px){.idx-row{grid-template-columns:repeat(3,1fr);gap:7px}}
-.idx{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:10px 12px;transition:background .3s}
-.idx .n{font-size:12px;color:var(--txt2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.idx .v{font-size:17px;font-weight:800;margin-top:2px;font-variant-numeric:tabular-nums}
-.idx .c{font-size:12px;font-weight:700;font-variant-numeric:tabular-nums}
-@media(max-width:460px){.idx{padding:8px 9px}.idx .n{font-size:11px}.idx .v{font-size:15px}.idx .c{font-size:11px}}
-.idx-live{font-size:10px;color:var(--accent);font-weight:700;margin-left:6px}
+@media(max-width:460px){.idx-row{grid-template-columns:repeat(2,1fr)}}
+.idx{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:10px 12px}
+.idx .n{font-size:12px;color:var(--txt2)}
+.idx .v{font-size:17px;font-weight:800;margin-top:2px}
+.idx .c{font-size:12px;font-weight:700}
 
 /* date selector */
 .dates{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:6px}
@@ -95,8 +92,7 @@ header{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:14p
 
 /* flow bars */
 .flow{display:flex;flex-direction:column;gap:5px}
-.frow{display:grid;grid-template-columns:78px 1fr 68px 64px;align-items:center;gap:8px}
-@media(max-width:620px){.frow{grid-template-columns:68px 1fr 62px 52px;gap:5px}}
+.frow{display:grid;grid-template-columns:84px 1fr 74px;align-items:center;gap:8px}
 .fname{font-size:12.5px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .ftrack{position:relative;height:18px;background:var(--card2);border-radius:6px}
 .ftrack::before{content:"";position:absolute;left:50%;top:0;bottom:0;width:1px;background:var(--line)}
@@ -312,7 +308,7 @@ tr:hover td{background:var(--card2)}
 
   <!-- 大盘概览 -->
   <div class="sect">
-    <div class="sect-h"><h2>① 大盘概览</h2><span class="tag" id="idxTag">— 腾讯行情 · 按涨幅排序</span></div>
+    <div class="sect-h"><h2>① 大盘概览</h2><span class="tag" id="idxTag">— 收盘 · 东方财富</span></div>
     <div class="idx-row" id="idxRow"></div>
   </div>
 
@@ -423,7 +419,7 @@ tr:hover td{background:var(--card2)}
 </div>
 
 <script>
-const D_FALLBACK = {"generatedAt":"2026-11-27 15:31","today":"2026-11-27","bk":{"电子":"BK1201","通信":"BK1215","计算机":"BK1207","传媒":"BK0486","电力设备":"BK1200","机械设备":"BK1205","国防军工":"BK1204","汽车":"BK1211","家用电器":"BK0456","食品饮料":"BK0438","纺织服饰":"BK0436","轻工制造":"BK1212","医药生物":"BK1216","公用事业":"BK0427","交通运输":"BK1210","房地产":"BK1202","商贸零售":"BK1213","社会服务":"BK1214","综合":"BK1217","建筑材料":"BK1208","建筑装饰":"BK1209","农林牧渔":"BK0433","基础化工":"BK1206","钢铁":"BK0479","有色金属":"BK0478","石油石化":"BK0464","煤炭":"BK0437","环保":"BK0728","美容护理":"BK1035","银行":"BK1283","非银金融":"BK1203"},"days":{"2026-11-27":{"label":"11-27 周五","source":"东方财富实时行情接口(ulist.np) 收盘数据 · 主力净流入=超大单+大单","industries":{"电子":{"chg":12.48,"main":461.9},"通信":{"chg":10.6,"main":162.84},"计算机":{"chg":11.04,"main":126.0},"传媒":{"chg":5.72,"main":21.34},"电力设备":{"chg":7.98,"main":43.74},"机械设备":{"chg":8.9,"main":93.03},"国防军工":{"chg":8.79,"main":25.28},"汽车":{"chg":7.05,"main":32.44},"家用电器":{"chg":6.09,"main":1.2},"食品饮料":{"chg":2.95,"main":-4.73},"纺织服饰":{"chg":5.02,"main":2.4},"轻工制造":{"chg":6.1,"main":0.35},"医药生物":{"chg":6.08,"main":2.9},"公用事业":{"chg":3.79,"main":5.55},"交通运输":{"chg":2.93,"main":-1.39},"房地产":{"chg":4.48,"main":8.1},"商贸零售":{"chg":4.38,"main":1.49},"社会服务":{"chg":5.57,"main":2.64},"综合":{"chg":5.17,"main":1.43},"建筑材料":{"chg":5.35,"main":15.56},"建筑装饰":{"chg":6.16,"main":12.82},"农林牧渔":{"chg":2.77,"main":-13.28},"基础化工":{"chg":6.84,"main":24.88},"钢铁":{"chg":3.3,"main":1.75},"有色金属":{"chg":7.45,"main":61.8},"石油石化":{"chg":3.63,"main":-0.97},"煤炭":{"chg":1.19,"main":-4.89},"环保":{"chg":6.5,"main":3.58},"美容护理":{"chg":5.23,"main":3.55},"银行":{"chg":-1.07,"main":-35.51},"非银金融":{"chg":5.85,"main":36.75}}},"2026-11-26":{"label":"11-26 周四","source":"东方财富历史行情(日K) · 主力净流入=超大单+大单(历史资金流日K)","industries":{"汽车":{"chg":-1.11,"main":-6.29},"计算机":{"chg":-1.17,"main":-6.28},"传媒":{"chg":-0.87,"main":-10.12},"通信":{"chg":0.85,"main":42.22},"电子":{"chg":-0.02,"main":16.75},"国防军工":{"chg":-0.72,"main":-3.62},"电力设备":{"chg":-0.77,"main":-21.2},"机械设备":{"chg":-0.67,"main":1.88},"食品饮料":{"chg":-1.09,"main":4.04},"轻工制造":{"chg":-0.52,"main":0.5},"家用电器":{"chg":-0.55,"main":-8.19},"纺织服饰":{"chg":-0.79,"main":-1.4},"公用事业":{"chg":0.22,"main":-0.74},"医药生物":{"chg":-1.77,"main":-14.82},"房地产":{"chg":0.15,"main":-0.63},"交通运输":{"chg":-0.13,"main":-4.56},"建筑材料":{"chg":-0.35,"main":-2.14},"综合":{"chg":0.0,"main":0.14},"社会服务":{"chg":-0.99,"main":-2.08},"农林牧渔":{"chg":-0.11,"main":4.47},"建筑装饰":{"chg":-0.21,"main":4.61},"基础化工":{"chg":0.07,"main":1.87},"商贸零售":{"chg":0.38,"main":-2.09},"钢铁":{"chg":0.22,"main":-0.01},"有色金属":{"chg":0.63,"main":19.42},"环保":{"chg":-0.63,"main":-3.04},"美容护理":{"chg":-2.08,"main":1.97},"银行":{"chg":0.97,"main":1.78},"煤炭":{"chg":2.58,"main":2.99},"石油石化":{"chg":0.99,"main":2.42},"非银金融":{"chg":-0.91,"main":-8.69}}},"2026-11-25":{"label":"11-25 周三","source":"东方财富历史行情(日K) · 主力净流入=超大单+大单(历史资金流日K)","industries":{"汽车":{"chg":-4.35,"main":-16.33},"计算机":{"chg":-3.95,"main":-27.74},"传媒":{"chg":-2.86,"main":-16.27},"通信":{"chg":-4.36,"main":-28.81},"电子":{"chg":-6.72,"main":-209.37},"国防军工":{"chg":-4.03,"main":-13.61},"电力设备":{"chg":-5.13,"main":-49.62},"机械设备":{"chg":-4.86,"main":-42.33},"食品饮料":{"chg":-0.68,"main":6.25},"轻工制造":{"chg":-3.21,"main":4.09},"家用电器":{"chg":-3.76,"main":-5.73},"纺织服饰":{"chg":-2.04,"main":1.09},"公用事业":{"chg":-2.11,"main":-2.41},"医药生物":{"chg":-1.17,"main":4.24},"房地产":{"chg":-2.09,"main":-3.03},"交通运输":{"chg":-1.64,"main":-4.89},"建筑材料":{"chg":-3.38,"main":-7.53},"综合":{"chg":-2.61,"main":-0.8},"社会服务":{"chg":-1.65,"main":0.48},"农林牧渔":{"chg":-1.68,"main":-0.6},"建筑装饰":{"chg":-3.06,"main":-4.04},"基础化工":{"chg":-4.07,"main":-24.25},"商贸零售":{"chg":-0.68,"main":4.73},"钢铁":{"chg":-1.45,"main":-0.4},"有色金属":{"chg":-4.39,"main":-29.04},"环保":{"chg":-3.29,"main":-0.08},"美容护理":{"chg":-1.77,"main":3.69},"银行":{"chg":-0.02,"main":-10.19},"煤炭":{"chg":-0.65,"main":-2.73},"石油石化":{"chg":-2.05,"main":0.6},"非银金融":{"chg":-1.55,"main":-15.61}}},"2026-11-24":{"label":"11-24 周二","source":"东方财富历史行情(日K) · 主力净流入=超大单+大单(历史资金流日K)","industries":{"汽车":{"chg":0.69,"main":-0.96},"计算机":{"chg":-0.11,"main":-22.95},"传媒":{"chg":0.05,"main":-2.65},"通信":{"chg":0.53,"main":8.02},"电子":{"chg":0.87,"main":64.73},"国防军工":{"chg":1.16,"main":9.56},"电力设备":{"chg":-0.32,"main":2.85},"机械设备":{"chg":0.31,"main":0.14},"食品饮料":{"chg":-0.08,"main":-8.17},"轻工制造":{"chg":0.44,"main":1.02},"家用电器":{"chg":1.16,"main":6.02},"纺织服饰":{"chg":0.43,"main":1.35},"公用事业":{"chg":-1.22,"main":-12.83},"医药生物":{"chg":-1.09,"main":-17.06},"房地产":{"chg":-0.76,"main":-1.29},"交通运输":{"chg":-0.54,"main":-7.02},"建筑材料":{"chg":-1.01,"main":-3.87},"综合":{"chg":-0.59,"main":-0.34},"社会服务":{"chg":-0.62,"main":-0.92},"农林牧渔":{"chg":0.03,"main":-2.28},"建筑装饰":{"chg":-0.49,"main":0.56},"基础化工":{"chg":-0.28,"main":-8.52},"商贸零售":{"chg":-0.1,"main":-0.68},"钢铁":{"chg":-1.44,"main":-2.32},"有色金属":{"chg":-1.33,"main":-20.7},"环保":{"chg":-1.02,"main":-4.91},"美容护理":{"chg":0.21,"main":3.02},"银行":{"chg":-0.31,"main":5.41},"煤炭":{"chg":-2.07,"main":-5.15},"石油石化":{"chg":-1.07,"main":-4.03},"非银金融":{"chg":-1.33,"main":-13.34}}},"2026-11-23":{"label":"11-23 周一","source":"东方财富历史行情(日K) · 主力净流入=超大单+大单(历史资金流日K)","industries":{"汽车":{"chg":3.86,"main":19.64},"计算机":{"chg":3.31,"main":-4.45},"传媒":{"chg":5.14,"main":21.2},"通信":{"chg":3.63,"main":68.49},"电子":{"chg":3.83,"main":69.21},"国防军工":{"chg":2.89,"main":-0.75},"电力设备":{"chg":3.02,"main":1.08},"机械设备":{"chg":4.45,"main":26.08},"食品饮料":{"chg":1.42,"main":3.55},"轻工制造":{"chg":2.29,"main":3.38},"家用电器":{"chg":2.41,"main":8.95},"纺织服饰":{"chg":2.8,"main":1.95},"公用事业":{"chg":0.5,"main":0.09},"医药生物":{"chg":2.76,"main":2.69},"房地产":{"chg":0.66,"main":-3.26},"交通运输":{"chg":0.39,"main":8.34},"建筑材料":{"chg":1.42,"main":2.32},"综合":{"chg":0.7,"main":-0.42},"社会服务":{"chg":2.15,"main":-0.23},"农林牧渔":{"chg":2.65,"main":5.82},"建筑装饰":{"chg":1.17,"main":-2.61},"基础化工":{"chg":2.57,"main":1.08},"商贸零售":{"chg":2.02,"main":-1.01},"钢铁":{"chg":0.02,"main":-0.67},"有色金属":{"chg":3.2,"main":15.64},"环保":{"chg":2.49,"main":-2.79},"美容护理":{"chg":1.86,"main":2.49},"银行":{"chg":-0.21,"main":18.11},"煤炭":{"chg":-0.18,"main":-0.33},"石油石化":{"chg":0.62,"main":5.78},"非银金融":{"chg":0.71,"main":5.46}}}},"indices":{"上证指数":[3606.49,3.73],"深证成指":[10814.02,7.24],"创业板指":[2443.96,11.61],"沪深300":[4063.06,4.17],"科创50":[1346.25,15.07],"北证50":[851.79,13.2]},"style":{"大盘成长":[4233.69,7.37],"大盘价值":[8542.04,-0.92],"小盘成长":[5472.39,8.44],"小盘价值":[6943.01,2.64],"上证50":[2834.68,2.94],"中证1000":[5982.91,8.15],"中证500":[6313.63,7.68]},"north":{"date":"2026-11-26","turnover":3132.45,"cumTrillion":251.2,"note":"2024-08-19 起北向资金不再披露每日净买入/净卖出，仅披露陆股通成交额；故无法提供每日净买入趋势，以下以成交额衡量活跃度。","trend":[{"date":"11/13","v":3483.8},{"date":"11/16","v":3322.4},{"date":"11/17","v":3397.3},{"date":"11/18","v":3295.1},{"date":"11/19","v":3120.3},{"date":"11/20","v":3518.8},{"date":"11/23","v":4006.7},{"date":"11/24","v":3851.9},{"date":"11/25","v":3278.5},{"date":"11/26","v":3132.5}]},"margin":{"date":"2026-11-26","balance":21346.42,"delta":-157.74},"judge":[["11/27 行业强弱：30 涨 1 跌","领涨：电子+12.48%、计算机+11.04%、通信+10.60%；领跌：银行-1.07%。全市场 31 个申万一级行业中 30 涨 1 跌。"],["主力资金：净流入集中在 电子","主力净流入居前：电子+462亿、通信+163亿、计算机+126亿；净流出居前：银行-36亿、农林牧渔-13亿、煤炭-5亿。成长占优：大盘成长 +7.37% 跑赢大盘价值 -0.92%。"],["警惕追高","当日领涨 电子 涨幅达 +12.48%，短线涨幅过快，追高需控仓，宜沿 5/10 日线分批，并留意次日资金是否延续。"]],"etfs":[["通信 / CPO","通信ETF","515880","光模块、5.5G 主线，与电子联动最强"],["电子 / 半导体","电子50ETF","515320","覆盖半导体、消费电子；或 半导体ETF 512480"],["科创芯片","科创芯片ETF","588290","国产算力、先进制程核心标的"],["电力设备 / 新能源","新能源ETF","516160","光伏、锂电、储能龙头集合"],["汽车","汽车ETF","516110","含智能化、零部件；与机器人链重叠"],["机械设备 / 机器人","机器人ETF","562500","人形机器人、工业自动化主题"],["国防军工","军工ETF","512660","航空装备、军工电子，事件驱动型"],["有色金属","有色ETF","512940","铜、铝、黄金、小金属；周期弹性"],["煤炭","煤炭ETF","515220","高股息红利、低估值防御"],["医药生物","生物医药ETF","159508","CXO、创新药、生物制品"],["食品饮料","食品饮料ETF","516900","白酒+大众消费，复苏预期"],["房地产","地产ETF","159707","政策博弈、估值修复"],["银行","银行ETF","512800","高股息、低估值红利压舱石"],["非银金融 / 券商","券商ETF","512000","行情β与资本市场改革受益"],["计算机 / 软件","软件ETF","561010","AI应用、信创、工业软件"],["建筑材料","建材ETF","159745","地产链后周期、基建催化"],["环保","环保ETF","159861","水务、固废、绿电运营"],["农林牧渔","养殖ETF","159865","生猪养殖周期+饲料"],["钢铁","钢铁ETF","515210","特钢、普钢，并购重组主题"],["基础化工","化工ETF","516020","钛白粉、化肥、新材料"],["交通运输","交运ETF","561320","快递、航运、高股息公路铁路"]]};
+const D_FALLBACK = {"generatedAt":"2026-12-06 09:28","today":"2026-12-04","bk":{"电子":"BK1201","通信":"BK1215","计算机":"BK1207","传媒":"BK0486","电力设备":"BK1200","机械设备":"BK1205","国防军工":"BK1204","汽车":"BK1211","家用电器":"BK0456","食品饮料":"BK0438","纺织服饰":"BK0436","轻工制造":"BK1212","医药生物":"BK1216","公用事业":"BK0427","交通运输":"BK1210","房地产":"BK1202","商贸零售":"BK1213","社会服务":"BK1214","综合":"BK1217","建筑材料":"BK1208","建筑装饰":"BK1209","农林牧渔":"BK0433","基础化工":"BK1206","钢铁":"BK0479","有色金属":"BK0478","石油石化":"BK0464","煤炭":"BK0437","环保":"BK0728","美容护理":"BK1035","银行":"BK1283","非银金融":"BK1203"},"days":{"2026-12-04":{"label":"12-04 周五","source":"腾讯行业排行(pt/getRank) 最近收盘 · 主力净流入=zljlr","industries":{"传媒":{"chg":-3.77,"main":-28.63},"纺织服饰":{"chg":-2.6,"main":-1.42},"国防军工":{"chg":-2.1,"main":-23.82},"环保":{"chg":-3.7,"main":-5.54},"商贸零售":{"chg":-2.57,"main":-5.66},"房地产":{"chg":-2.43,"main":1.14},"非银金融":{"chg":-1.33,"main":-10.46},"建筑装饰":{"chg":-2.52,"main":-5.02},"机械设备":{"chg":-3.86,"main":-78.03},"轻工制造":{"chg":-3.59,"main":-8.38},"钢铁":{"chg":-2.44,"main":-2.96},"交通运输":{"chg":-0.69,"main":-6.08},"公用事业":{"chg":-1.17,"main":-9.48},"农林牧渔":{"chg":-0.01,"main":10.02},"石油石化":{"chg":-2.26,"main":-9.15},"美容护理":{"chg":-2.32,"main":2.28},"煤炭":{"chg":-1.17,"main":-3.88},"综合":{"chg":-4.91,"main":-1.17},"基础化工":{"chg":-4.68,"main":-65.31},"计算机":{"chg":-1.87,"main":-17.16},"银行":{"chg":0.86,"main":4.54},"通信":{"chg":-6.14,"main":-112.42},"建筑材料":{"chg":-4.63,"main":-20.43},"汽车":{"chg":-2.92,"main":-19.15},"有色金属":{"chg":-4.39,"main":-70.35},"社会服务":{"chg":-3.38,"main":-5.11},"电子":{"chg":-3.87,"main":-205.93},"电力设备":{"chg":-3.87,"main":-73.14},"医药生物":{"chg":-1.48,"main":-26.45},"家用电器":{"chg":1.36,"main":10.01},"食品饮料":{"chg":1.34,"main":7.15}}},"2026-11-27":{"label":"11-27 周五","source":"东方财富实时行情接口(ulist.np) 收盘数据 · 主力净流入=超大单+大单","industries":{"电子":{"chg":12.48,"main":461.9},"通信":{"chg":10.6,"main":162.84},"计算机":{"chg":11.04,"main":126.0},"传媒":{"chg":5.72,"main":21.34},"电力设备":{"chg":7.98,"main":43.74},"机械设备":{"chg":8.9,"main":93.03},"国防军工":{"chg":8.79,"main":25.28},"汽车":{"chg":7.05,"main":32.44},"家用电器":{"chg":6.09,"main":1.2},"食品饮料":{"chg":2.95,"main":-4.73},"纺织服饰":{"chg":5.02,"main":2.4},"轻工制造":{"chg":6.1,"main":0.35},"医药生物":{"chg":6.08,"main":2.9},"公用事业":{"chg":3.79,"main":5.55},"交通运输":{"chg":2.93,"main":-1.39},"房地产":{"chg":4.48,"main":8.1},"商贸零售":{"chg":4.38,"main":1.49},"社会服务":{"chg":5.57,"main":2.64},"综合":{"chg":5.17,"main":1.43},"建筑材料":{"chg":5.35,"main":15.56},"建筑装饰":{"chg":6.16,"main":12.82},"农林牧渔":{"chg":2.77,"main":-13.28},"基础化工":{"chg":6.84,"main":24.88},"钢铁":{"chg":3.3,"main":1.75},"有色金属":{"chg":7.45,"main":61.8},"石油石化":{"chg":3.63,"main":-0.97},"煤炭":{"chg":1.19,"main":-4.89},"环保":{"chg":6.5,"main":3.58},"美容护理":{"chg":5.23,"main":3.55},"银行":{"chg":-1.07,"main":-35.51},"非银金融":{"chg":5.85,"main":36.75}}},"2026-11-26":{"label":"11-26 周四","source":"东方财富历史行情(日K) · 主力净流入=超大单+大单(历史资金流日K)","industries":{"汽车":{"chg":-1.11,"main":-6.29},"计算机":{"chg":-1.17,"main":-6.28},"传媒":{"chg":-0.87,"main":-10.12},"通信":{"chg":0.85,"main":42.22},"电子":{"chg":-0.02,"main":16.75},"国防军工":{"chg":-0.72,"main":-3.62},"电力设备":{"chg":-0.77,"main":-21.2},"机械设备":{"chg":-0.67,"main":1.88},"食品饮料":{"chg":-1.09,"main":4.04},"轻工制造":{"chg":-0.52,"main":0.5},"家用电器":{"chg":-0.55,"main":-8.19},"纺织服饰":{"chg":-0.79,"main":-1.4},"公用事业":{"chg":0.22,"main":-0.74},"医药生物":{"chg":-1.77,"main":-14.82},"房地产":{"chg":0.15,"main":-0.63},"交通运输":{"chg":-0.13,"main":-4.56},"建筑材料":{"chg":-0.35,"main":-2.14},"综合":{"chg":0.0,"main":0.14},"社会服务":{"chg":-0.99,"main":-2.08},"农林牧渔":{"chg":-0.11,"main":4.47},"建筑装饰":{"chg":-0.21,"main":4.61},"基础化工":{"chg":0.07,"main":1.87},"商贸零售":{"chg":0.38,"main":-2.09},"钢铁":{"chg":0.22,"main":-0.01},"有色金属":{"chg":0.63,"main":19.42},"环保":{"chg":-0.63,"main":-3.04},"美容护理":{"chg":-2.08,"main":1.97},"银行":{"chg":0.97,"main":1.78},"煤炭":{"chg":2.58,"main":2.99},"石油石化":{"chg":0.99,"main":2.42},"非银金融":{"chg":-0.91,"main":-8.69}}},"2026-11-25":{"label":"11-25 周三","source":"东方财富历史行情(日K) · 主力净流入=超大单+大单(历史资金流日K)","industries":{"汽车":{"chg":-4.35,"main":-16.33},"计算机":{"chg":-3.95,"main":-27.74},"传媒":{"chg":-2.86,"main":-16.27},"通信":{"chg":-4.36,"main":-28.81},"电子":{"chg":-6.72,"main":-209.37},"国防军工":{"chg":-4.03,"main":-13.61},"电力设备":{"chg":-5.13,"main":-49.62},"机械设备":{"chg":-4.86,"main":-42.33},"食品饮料":{"chg":-0.68,"main":6.25},"轻工制造":{"chg":-3.21,"main":4.09},"家用电器":{"chg":-3.76,"main":-5.73},"纺织服饰":{"chg":-2.04,"main":1.09},"公用事业":{"chg":-2.11,"main":-2.41},"医药生物":{"chg":-1.17,"main":4.24},"房地产":{"chg":-2.09,"main":-3.03},"交通运输":{"chg":-1.64,"main":-4.89},"建筑材料":{"chg":-3.38,"main":-7.53},"综合":{"chg":-2.61,"main":-0.8},"社会服务":{"chg":-1.65,"main":0.48},"农林牧渔":{"chg":-1.68,"main":-0.6},"建筑装饰":{"chg":-3.06,"main":-4.04},"基础化工":{"chg":-4.07,"main":-24.25},"商贸零售":{"chg":-0.68,"main":4.73},"钢铁":{"chg":-1.45,"main":-0.4},"有色金属":{"chg":-4.39,"main":-29.04},"环保":{"chg":-3.29,"main":-0.08},"美容护理":{"chg":-1.77,"main":3.69},"银行":{"chg":-0.02,"main":-10.19},"煤炭":{"chg":-0.65,"main":-2.73},"石油石化":{"chg":-2.05,"main":0.6},"非银金融":{"chg":-1.55,"main":-15.61}}},"2026-11-24":{"label":"11-24 周二","source":"东方财富历史行情(日K) · 主力净流入=超大单+大单(历史资金流日K)","industries":{"汽车":{"chg":0.69,"main":-0.96},"计算机":{"chg":-0.11,"main":-22.95},"传媒":{"chg":0.05,"main":-2.65},"通信":{"chg":0.53,"main":8.02},"电子":{"chg":0.87,"main":64.73},"国防军工":{"chg":1.16,"main":9.56},"电力设备":{"chg":-0.32,"main":2.85},"机械设备":{"chg":0.31,"main":0.14},"食品饮料":{"chg":-0.08,"main":-8.17},"轻工制造":{"chg":0.44,"main":1.02},"家用电器":{"chg":1.16,"main":6.02},"纺织服饰":{"chg":0.43,"main":1.35},"公用事业":{"chg":-1.22,"main":-12.83},"医药生物":{"chg":-1.09,"main":-17.06},"房地产":{"chg":-0.76,"main":-1.29},"交通运输":{"chg":-0.54,"main":-7.02},"建筑材料":{"chg":-1.01,"main":-3.87},"综合":{"chg":-0.59,"main":-0.34},"社会服务":{"chg":-0.62,"main":-0.92},"农林牧渔":{"chg":0.03,"main":-2.28},"建筑装饰":{"chg":-0.49,"main":0.56},"基础化工":{"chg":-0.28,"main":-8.52},"商贸零售":{"chg":-0.1,"main":-0.68},"钢铁":{"chg":-1.44,"main":-2.32},"有色金属":{"chg":-1.33,"main":-20.7},"环保":{"chg":-1.02,"main":-4.91},"美容护理":{"chg":0.21,"main":3.02},"银行":{"chg":-0.31,"main":5.41},"煤炭":{"chg":-2.07,"main":-5.15},"石油石化":{"chg":-1.07,"main":-4.03},"非银金融":{"chg":-1.33,"main":-13.34}}}},"indices":{"上证指数":[3618.69,-1.24],"深证成指":[10701.06,-3.03],"创业板指":[2354.09,-4.48],"沪深300":[4005.79,-1.33],"科创50":[1361.08,-1.6],"北证50":[829.12,-5.73]},"style":{"大盘成长":[4113.4,-2.15],"大盘价值":[8515.29,0.51],"小盘成长":[5552.36,-2.84],"小盘价值":[6881.64,-1.1],"上证50":[2822.7,-0.34],"中证1000":[6070.0,-3.89],"中证500":[6415.04,-2.72]},"north":{"date":"2026-11-26","turnover":3132.45,"cumTrillion":251.2,"note":"2024-08-19 起北向资金不再披露每日净买入/净卖出，仅披露陆股通成交额；故无法提供每日净买入趋势，以下以成交额衡量活跃度。","trend":[{"date":"11/13","v":3483.8},{"date":"11/16","v":3322.4},{"date":"11/17","v":3397.3},{"date":"11/18","v":3295.1},{"date":"11/19","v":3120.3},{"date":"11/20","v":3518.8},{"date":"11/23","v":4006.7},{"date":"11/24","v":3851.9},{"date":"11/25","v":3278.5},{"date":"11/26","v":3132.5}]},"margin":{"date":"2026-11-26","balance":21346.42,"delta":-157.74},"judge":[["12/04 行业强弱：3 涨 28 跌","领涨：家用电器+1.36%、食品饮料+1.34%、银行+0.86%；领跌：通信-6.14%、综合-4.91%、基础化工-4.68%。全市场 31 个申万一级行业中 3 涨 28 跌。"],["主力资金：净流入集中在 农林牧渔","主力净流入居前：农林牧渔+10亿、家用电器+10亿、食品饮料+7亿；净流出居前：电子-206亿、通信-112亿、机械设备-78亿。价值占优：大盘价值 +0.51% 跑赢大盘成长 -2.15%。"]],"etfs":[["通信 / CPO","通信ETF","515880","光模块、5.5G 主线，与电子联动最强"],["电子 / 半导体","电子50ETF","515320","覆盖半导体、消费电子；或 半导体ETF 512480"],["科创芯片","科创芯片ETF","588290","国产算力、先进制程核心标的"],["电力设备 / 新能源","新能源ETF","516160","光伏、锂电、储能龙头集合"],["汽车","汽车ETF","516110","含智能化、零部件；与机器人链重叠"],["机械设备 / 机器人","机器人ETF","562500","人形机器人、工业自动化主题"],["国防军工","军工ETF","512660","航空装备、军工电子，事件驱动型"],["有色金属","有色ETF","512940","铜、铝、黄金、小金属；周期弹性"],["煤炭","煤炭ETF","515220","高股息红利、低估值防御"],["医药生物","生物医药ETF","159508","CXO、创新药、生物制品"],["食品饮料","食品饮料ETF","516900","白酒+大众消费，复苏预期"],["房地产","地产ETF","159707","政策博弈、估值修复"],["银行","银行ETF","512800","高股息、低估值红利压舱石"],["非银金融 / 券商","券商ETF","512000","行情β与资本市场改革受益"],["计算机 / 软件","软件ETF","561010","AI应用、信创、工业软件"],["建筑材料","建材ETF","159745","地产链后周期、基建催化"],["环保","环保ETF","159861","水务、固废、绿电运营"],["农林牧渔","养殖ETF","159865","生猪养殖周期+饲料"],["钢铁","钢铁ETF","515210","特钢、普钢，并购重组主题"],["基础化工","化工ETF","516020","钛白粉、化肥、新材料"],["交通运输","交运ETF","561320","快递、航运、高股息公路铁路"]]};
 let D = D_FALLBACK;
 const $ = s => document.querySelector(s);
 let curDay = D.today;
@@ -434,122 +430,17 @@ function fmtChg(c){ if(c===null||c===undefined) return "—"; return (c>=0?"+":"
 function fmtMain(m){ if(m===null||m===undefined) return "—"; return (m>=0?"+":"")+m.toFixed(1)+"亿"; }
 function cls(c,suffix){ if(c===null||c===undefined) return ""; return c>=0?(suffix||"up"):(suffix||"down"); }
 
-/* ============ 大盘概览：15指数实时行情（腾讯行情，按涨幅排序） ============
-   数据源：腾讯股票行情 qt.gtimg.cn，返回 JS 变量赋值（v_代码="..."），
-   用 <script> 标签注入可绕过跨域，且支持 GBK。标准行情用 ~ 分隔，
-   外盘期货(hf_)用逗号分隔。字段：标准[3]现价 [4]昨收 [32]涨跌幅；外盘[0]现价 [1]涨跌幅 [13]名称。
-   失败时回退到内置兜底快照，保证不白屏。 */
-const TX_IDX = [
-  {n:"科创50",   c:"sh588000", f:3},
-  {n:"创业板",   c:"sz159915", f:3},
-  {n:"中证1000", c:"sh512100", f:3},
-  {n:"中证500",  c:"sh510500", f:3},
-  {n:"恒生科技", c:"sh513180", f:3},
-  {n:"韩国ETF",  c:"usEWY",    f:2},
-  {n:"沪深300",  c:"sh510300", f:3},
-  {n:"上证50",   c:"sh510050", f:3},
-  {n:"日经ETF",  c:"sh513520", f:3},
-  {n:"迷你黄金", c:"hf_GC",    f:2},
-  {n:"纳指100",  c:"usNDX",    f:2},
-  {n:"黄金",     c:"sh518880", f:3},
-  {n:"标普500",  c:"usINX",    f:2},
-  {n:"标普油气", c:"sz159518", f:3},
-  {n:"布油连续", c:"hf_OIL",   f:2}
-];
-/* 兜底快照（2026-11-27 收盘，腾讯行情），仅在接口不可达时显示 */
-const TX_FALLBACK = {
-  sh588000:[1.447,17.36], sz159915:[2.471,11.46], sh512100:[2.464,9.56],
-  sh510500:[6.404,8.76],  sh513180:[0.454,5.58],  usEWY:[135.86,5.16],
-  sh510300:[4.162,5.13],  sh510050:[2.962,3.42],  sh513520:[2.002,3.41],
-  hf_GC:[3684.27,3.36],   usNDX:[26726.39,2.61],  sh518880:[7.441,2.35],
-  usINX:[7297.49,1.60],   sz159518:[1.150,0.61],  hf_OIL:[90.79,-1.06]
-};
-let _txQuotes = null;      // 当前腾讯行情 {code:{v,chg,t}}
-let _txTimer = null;       // 轮询句柄
-
-/* 解析单行腾讯行情字符串 -> {v,chg} */
-function _parseTxQuote(code, raw){
-  if(!raw) return null;
-  let v, chg;
-  if(code.indexOf("hf_")===0){
-    // 外盘期货：v_hf_GC="现价,涨跌幅,买价,卖价,最高,最低,时间,昨收,开盘,...,日期,名称"
-    const a=raw.split(",");
-    v=parseFloat(a[0]); chg=parseFloat(a[1]);
-  } else {
-    // 标准行情：v_sh588000="1~名称~代码~现价~昨收~...~涨跌额~涨跌幅~..."
-    const a=raw.split("~");
-    v=parseFloat(a[3]); chg=parseFloat(a[32]);
-  }
-  if(!isFinite(v) || !isFinite(chg)) return null;
-  return {v, chg};
-}
-
-/* 通过 script 注入拉取腾讯行情（异步，完成后回调） */
-function loadTxQuotes(cb){
-  const codes = TX_IDX.map(x=>x.c).join(",");
-  const s = document.createElement("script");
-  s.charset = "GBK";
-  s.src = "https://qt.gtimg.cn/q=" + codes + "&_=" + Date.now();
-  let done = false;
-  const finish = (ok)=>{ if(done) return; done=true; try{s.remove();}catch(e){} cb && cb(ok); };
-  const timer = setTimeout(()=>finish(false), 8000); // 8秒超时
-  s.onload = function(){
-    clearTimeout(timer);
-    const out={};
-    TX_IDX.forEach(x=>{
-      const raw = (typeof window["v_"+x.c]!=="undefined") ? window["v_"+x.c] : "";
-      const q = _parseTxQuote(x.c, raw);
-      if(q) out[x.c]=q;
-    });
-    if(Object.keys(out).length >= 8){ _txQuotes=out; finish(true); }
-    else finish(false);
-  };
-  s.onerror = function(){ clearTimeout(timer); finish(false); };
-  document.head.appendChild(s);
-}
-
-/* 渲染大盘概览（按涨幅从高到低排序） */
+/* 大盘概览 */
 function renderIdx(){
-  const row=$("#idxRow");
-  if(!row) return;
-  const src = _txQuotes || TX_FALLBACK;
-  const live = !!_txQuotes;
-  const list = TX_IDX.map(x=>{
-    const q = src[x.c] || TX_FALLBACK[x.c] || {};
-    const v = Array.isArray(q) ? q[0] : q.v;
-    const c = Array.isArray(q) ? q[1] : q.chg;
-    return {n:x.n, v:(v===undefined?null:v), c:(c===undefined?null:c), f:x.f};
-  });
-  // 按涨幅从高到低排序，缺值排末尾
-  list.sort((a,b)=>(b.c===null?-1e9:b.c)-(a.c===null?-1e9:a.c));
-  row.innerHTML = list.map(x=>{
-    const bg = (x.c>=0) ? "var(--upbg)" : "var(--downbg)";
-    const val = (x.v===null||x.v===undefined) ? "—"
-      : (x.v>=10000 ? x.v.toLocaleString("en-US",{maximumFractionDigits:0}) : x.v.toFixed(x.f));
-    return `<div class="idx" style="background:${bg}"><div class="n">${x.n}</div><div class="v">${val}</div>`
-      + `<div class="c ${cls(x.c)}">${fmtChg(x.c)}</div></div>`;
+  if(!D || !D.indices){ $("#idxRow").innerHTML="<div class='src-note'>指数快照暂缺</div>"; return; }
+  const order=["上证指数","深证成指","创业板指","沪深300","科创50","北证50"];
+  $("#idxRow").innerHTML = order.map(n=>{
+    const [v,c]=D.indices[n];
+    // 涨=浅红背景、跌=浅绿背景（与热力图配色一致）
+    const bg = c>=0 ? "var(--upbg)" : "var(--downbg)";
+    return `<div class="idx" style="background:${bg}"><div class="n">${n}</div><div class="v">${v.toLocaleString()}</div>
+      <div class="c ${cls(c)}">${fmtChg(c)}</div></div>`;
   }).join("");
-  const tag=$("#idxTag");
-  if(tag) tag.textContent = (live?"● 实时 · ":"— ") + "腾讯行情 · 按涨幅排序";
-}
-
-/* 启动腾讯行情轮询（仅在页面存在概览区时）
-   频率策略：交易时段每 60 秒一次（降低频率避免腾讯限流）；非交易时段仅加载一次收盘价，不轮询。
-   腾讯 qt.gtimg.cn 为公开行情接口，建议调用间隔 >=100ms、避免高频；60 秒/次对单用户足够安全。 */
-function startTxPolling(){
-  const tick=()=>loadTxQuotes(ok=>{ renderIdx(); });
-  tick(); // 首屏立即加载一次（盘中或盘后都能看到当前/收盘价）
-  if(_txTimer){ clearInterval(_txTimer); _txTimer=null; }
-  if(typeof _inTrading === "function" && _inTrading()){
-    _txTimer = setInterval(()=>{ 
-      if(typeof _inTrading === "function" && !_inTrading()){
-        // 盘中跨入收盘：停掉轮询，保留最后一次渲染
-        if(_txTimer){ clearInterval(_txTimer); _txTimer=null; }
-        return;
-      }
-      tick();
-    }, 60000); // 交易时段 60 秒刷新（原 30 秒，降低频率防限流）
-  }
 }
 
 /* 吸顶迷你摘要条（下滑时常驻，便于快速抓取当日要点） */
@@ -692,17 +583,12 @@ function renderDay(){
     if(c===null){ bg="var(--card2)"; txtCol="var(--txt2)"; bdCol="var(--line)"; }
     else {
       const up = c>=0;
-      const isLight = document.documentElement.getAttribute('data-theme')==='light';
-      // 浅色主题若用高浓度色块+白字，对比度仅约2.3:1不可读；改为低浓度底+深色字
-      const inten = isLight
-        ? Math.min(0.40, Math.abs(c)/maxAbs*0.34 + 0.10)
-        : Math.min(0.92, Math.abs(c)/maxAbs*0.82 + 0.16);
-      txtCol = isLight ? "var(--txt)" : (inten>=0.5 ? "#ffffff" : (up?"var(--up)":"var(--down)"));
+      const inten = Math.min(0.92, Math.abs(c)/maxAbs*0.82 + 0.16);
+      txtCol = inten>=0.5 ? "#ffffff" : (up?"var(--up)":"var(--down)");
       bdCol = up?"var(--up)":"var(--down)";
       bg = up ? `rgba(var(--up-rgb),${inten.toFixed(3)})` : `rgba(var(--down-rgb),${inten.toFixed(3)})`;
     }
-    const isLightNow = document.documentElement.getAttribute('data-theme')==='light';
-    const white = !isLightNow && (c!==null && (Math.min(0.92, Math.abs(c)/maxAbs*0.82 + 0.16)>=0.5));
+    const white = (c!==null && (Math.min(0.92, Math.abs(c)/maxAbs*0.82 + 0.16)>=0.5));
     const mCol = m===null?"var(--txt3)":(white?"#ffffff":(m>=0?"var(--up)":"var(--down)"));
     const tag = rotationTag(n, days5);
     const tagHtml = tag ? `<div class="rtag rtag-${tag.k}">${tag.t}</div>` : "";
@@ -1095,7 +981,7 @@ function updateFreshFlag(){
   } else { el.innerHTML=""; el.style.display="none"; }
 }
 function fillDateTags(){
-  // 大盘概览标签由 renderIdx 按数据源动态维护，这里不再覆盖
+  $("#idxTag").textContent = D.today.slice(5)+" 收盘 · 东方财富";
   $("#styleTag").textContent = D.today.slice(5)+" 收盘 · 巨潮风格指数";
 }
 /* 渲染整体包裹：任一子模块缺字段也不致整页崩溃（缺的字段由内置兜底补齐） */
@@ -1129,16 +1015,14 @@ function safeRender(){
   }
   curDay = D.today;
   safeRender();
-  startTxPolling();   // 大盘概览：腾讯行情15指数实时拉取 + 按涨幅排序
   bindMetricBar();
   bindStyleRange();
   // 快照新鲜度提示（告警前缀由全局 updateFreshFlag 动态维护，实时刷新成功后会自动消除）
   $("#snapNote").innerHTML = `<div id="freshFlag" style="color:var(--gold);font-weight:700;margin-bottom:6px;display:none"></div>`
-    + `提示：本页数据为每日收盘后自动生成的快照（由 /sector_data.json 提供，自动日更）。`
-    + `<br>· <b>大盘概览</b>走腾讯行情实时接口（qt.gtimg.cn，每30秒自动刷新，按涨幅排序）；网络不可达时显示内置收盘快照。`
-    + `<br>· <b>可实时刷新</b>（点右上角 ⟳）：资金主线 / 行业涨跌热力 / 资金净流入 —— 走 /api/sector_live（仅本地或国内网络可连通东方财富）。`
-    + `<br>· <b>日更快照</b>（不随手动刷新变化）：风格轮动强弱、北向资金、两融余额、指数强弱 —— 数据日内不变，次日收盘后自动更新。`
-    + `<br>当前展示 <b>(<span id="snapToday">${D.today}</span>)</b> 快照（数据生成于 ${D.generatedAt||'—'}）。线上 onrender 节点无法连通东财，实时刷新需在本地 localhost:8000 环境使用。`;
+    + `提示：本页为每日收盘后<b>服务端自动更新</b>的快照（/sector_data.json 自动日更，无需手动推送）。`
+    + `<br>· <b>数据日期 <span id="snapToday">${D.today}</span></b> 为该日收盘数据；快照生成于 ${D.generatedAt||'—'}。`
+    + `<br>· <b>可实时刷新</b>（点右上角 ⟳）：资金主线 / 行业涨跌热力 / 资金净流入 —— 走 /api/sector_live（东财优先，腾讯/新浪备用源兜底）。`
+    + `<br>· <b>日更快照</b>（不随手动刷新变化）：风格轮动强弱、北向资金、两融余额、指数强弱 —— 数据日内不变，次日收盘后自动更新。`;
   updateFreshFlag();
   $("#narrToggle").onclick=()=>{ const n=$("#narr"); const hid=n.style.display==="none"; n.style.display=hid?"":"none"; $("#narrToggle").textContent=hid?"▾":"▸"; };
   $("#iddX").onclick=hideIndDetail;

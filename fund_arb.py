@@ -38,6 +38,8 @@ from datetime import datetime, timedelta, date as _date_cls
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse, parse_qs
 import os
+import sys
+import subprocess
 import threading
 import statistics
 import collections
@@ -101,6 +103,135 @@ def _mem_guard_loop():
                 gc.collect()
         except Exception as e:
             print(f"    [内存看门狗] 异常: {e}")
+
+
+# ===== 行业轮动快照（sector_data.json）自动日更 =====
+# 背景：sector_data.json 原本靠手动/计划任务跑 gen_sector_data.py 生成，2026-11-27 之后
+# 一直没人跑，行业轮动页停在 9 个交易日前的旧快照（用户反馈「数据还是旧的」）。
+# 改为服务端自管：每 30 分钟检查一次，只要快照落后于「最近已收盘交易日」就自动补更。
+# 用 subprocess 跑独立进程（零侵入复用已验证脚本，且不增加本进程内存）。
+_SECTOR_DIR = os.path.dirname(os.path.abspath(__file__))
+_SECTOR_SNAP_FILE = os.path.join(_SECTOR_DIR, "sector_data.json")
+_SECTOR_GEN_SCRIPT = os.path.join(_SECTOR_DIR, "gen_sector_data.py")
+
+
+def _sector_snapshot_today():
+    """读 sector_data.json 的 today 字段；文件缺失/损坏返回 None。"""
+    try:
+        with open(_SECTOR_SNAP_FILE, encoding="utf-8") as f:
+            return (json.load(f) or {}).get("today")
+    except Exception:
+        return None
+
+
+def _sector_snapshot_fallback(target):
+    """第二级兜底：东财历史接口不可用时，用腾讯行业排行（最近收盘）补写快照。
+
+    腾讯 pt/getRank 给的是最近交易日收盘涨跌 + 主力净流入（zljlr 万元），
+    已在线上验证可达，正好覆盖「行业涨跌热力 / 资金净流入」这两个核心视图。
+    """
+    try:
+        h = Handler.__new__(Handler)
+        r = h._sector_live_payload()
+        ind = (r or {}).get("industries") or {}
+        if not ind:
+            return {"ok": False, "error": "腾讯备用源也未返回行业数据"}
+        prev = {}
+        if os.path.exists(_SECTOR_SNAP_FILE):
+            try:
+                with open(_SECTOR_SNAP_FILE, encoding="utf-8") as f:
+                    prev = json.load(f) or {}
+            except Exception:
+                prev = {}
+        days = dict(prev.get("days") or {})
+        dt = datetime.strptime(target, "%Y-%m-%d")
+        wd = ["周一", "周二", "周三", "周四", "周五", "周六", "周日"]
+        days[target] = {
+            "label": dt.strftime("%m-%d") + " " + wd[dt.weekday()],
+            "source": "腾讯行业排行(pt/getRank) 最近收盘 · 主力净流入=zljlr",
+            "industries": {k: {"chg": v.get("chg"), "main": v.get("main")}
+                           for k, v in ind.items()},
+        }
+        keep = sorted(days.keys(), reverse=True)[:5]
+        days = {k: days[k] for k in keep}
+        D = dict(prev)
+        D.update({"generatedAt": bj_now().strftime("%Y-%m-%d %H:%M"),
+                  "today": target, "days": days})
+        # 指数/风格/研判同步刷新：否则会出现「行业是 12-04、指数还停在 11-27」的新错配
+        # （用户最在意的「日期新、数据旧」问题）。腾讯/新浪兜底已验证可取全 13 项。
+        try:
+            import gen_sector_data as _gsd
+            qs = _gsd._fetch_style_quotes(_gsd.INDEX_SECIDS)
+            idx = {k: qs[k] for k in _gsd.INDEX_NAMES if qs.get(k)}
+            sty = {k: qs[k] for k in _gsd.STYLE_NAMES if qs.get(k)}
+            if idx:
+                D["indices"] = idx
+            if sty:
+                D["style"] = sty
+            try:
+                gj = _gsd._gen_judge(days, D.get("indices") or {}, D.get("style") or {})
+                if gj:
+                    D["judge"] = gj
+            except Exception:
+                pass
+        except Exception:
+            pass
+        with open(_SECTOR_SNAP_FILE, "w", encoding="utf-8") as f:
+            json.dump(D, f, ensure_ascii=False, indent=1)
+        return {"ok": True, "source": "tencent-fallback", "today": target,
+                "count": len(ind), "indices": len(D.get("indices") or {}),
+                "style": len(D.get("style") or {})}
+    except Exception as e:
+        return {"ok": False, "error": "fallback: " + str(e)}
+
+
+def _ensure_sector_snapshot_fresh(force=False):
+    """快照落后于最近【已收盘】交易日时自动补更；已是最新则跳过。
+
+    用 _last_closed_trading_day()（含节假日表，周末/盘前自动回溯），
+    杜绝「标签写今天、数值是上一交易日」的错位。
+    """
+    target = None
+    try:
+        target = _last_closed_trading_day()
+        cur = _sector_snapshot_today()
+        if cur and cur >= target and not force:
+            return {"ok": True, "skipped": True, "today": cur, "target": target}
+
+        first = None
+        if os.path.exists(_SECTOR_GEN_SCRIPT):
+            try:
+                # 独立进程跑已验证脚本：自带多节点、腾讯/新浪兜底、周末与收盘前保护
+                r = subprocess.run([sys.executable, _SECTOR_GEN_SCRIPT, "--date", target],
+                                   cwd=_SECTOR_DIR, capture_output=True, text=True, timeout=300)
+                first = {"rc": r.returncode,
+                         "out": (r.stdout or "").strip()[-240:],
+                         "err": (r.stderr or "").strip()[-240:]}
+                if r.returncode == 0 and (_sector_snapshot_today() or "") >= target:
+                    return {"ok": True, "source": "gen_sector_data", "today": target,
+                            "target": target, "script": first}
+            except Exception as e:
+                first = {"rc": -1, "err": str(e)[:240]}
+
+        # 脚本失败（云端东财历史接口常被拦）→ 腾讯兜底
+        fb = _sector_snapshot_fallback(target)
+        fb["script"] = first
+        fb["target"] = target
+        return fb
+    except Exception as e:
+        return {"ok": False, "target": target, "error": str(e)}
+
+
+def _sector_snapshot_loop():
+    """后台线程：启动后先补一次（部署后立即纠正旧快照），之后每 30 分钟自检。"""
+    time.sleep(10)
+    while True:
+        try:
+            r = _ensure_sector_snapshot_fresh()
+            print("    [行业快照] " + json.dumps(r, ensure_ascii=False)[:400])
+        except Exception as e:
+            print(f"    [行业快照] 异常: {e}")
+        time.sleep(1800)
 
 # 导出表格/图片浮动条（来源：公众号 航城大叔），在线页面统一注入
 EXPORT_BAR_HTML = ""
@@ -7079,6 +7210,10 @@ def main():
     if env_port or os.environ.get("FUND_ARB_MEM_GUARD"):
         _threading.Thread(target=_mem_guard_loop, daemon=True).start()
         print(f"  内存看门狗已启用（阈值 {os.environ.get('FUND_ARB_MEM_MB', '380')}MB）")
+    # 行业轮动快照自动日更：落后于最近已收盘交易日就自动补（无需再手动跑 gen_sector_data.py）
+    if os.environ.get("FUND_ARB_NO_SECTOR_AUTO") != "1":
+        _threading.Thread(target=_sector_snapshot_loop, daemon=True).start()
+        print("  行业快照自动日更已启用（启动即自检，之后每 30 分钟）")
     # 飞书定时推送（仅当配置了 FEISHU_WEBHOOK_URL 才启用，避免无谓的每日全量扫描）
     # 云端自推：WorkBuddy 关闭时也能推；与 WorkBuddy 自动化通过 /api/push/lock 共用每日锁，避免双推。
     if os.environ.get("FEISHU_WEBHOOK_URL"):
