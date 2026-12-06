@@ -430,9 +430,37 @@ function fmtChg(c){ if(c===null||c===undefined) return "—"; return (c>=0?"+":"
 function fmtMain(m){ if(m===null||m===undefined) return "—"; return (m>=0?"+":"")+m.toFixed(1)+"亿"; }
 function cls(c,suffix){ if(c===null||c===undefined) return ""; return c>=0?(suffix||"up"):(suffix||"down"); }
 
-/* 大盘概览 */
+/* ① 大盘概览：15 个跨市场标的（A股宽基ETF + 黄金/原油 + 美股/韩股ETF），
+   走 /api/bigboard（腾讯行情，按涨幅降序）。接口不可达时保留下面 6 个A股指数兜底，不留空。 */
+let _bbLoaded = false, _bbTs = 0;
+function fmtPrice(v){
+  if(v===null||v===undefined||isNaN(v)) return "—";
+  const d = Math.abs(v) < 10 ? 3 : 2;
+  return v.toLocaleString("en-US",{minimumFractionDigits:d, maximumFractionDigits:d});
+}
+function paintBigboard(items){
+  if(!items || !items.length) return;
+  _bbLoaded = true;
+  $("#idxTag").textContent = "腾讯行情 · 按涨幅排序";
+  $("#idxRow").innerHTML = items.map(x=>{
+    const bg = x.c>=0 ? "var(--upbg)" : "var(--downbg)";
+    return `<div class="idx" style="background:${bg}"><div class="n">${x.n}</div>
+      <div class="v">${fmtPrice(x.v)}</div><div class="c ${cls(x.c)}">${fmtChg(x.c)}</div></div>`;
+  }).join("");
+}
+function loadBigboard(force){
+  const now = Date.now();
+  if(!force && now - _bbTs < 60000) return;
+  _bbTs = now;
+  fetch("/api/bigboard" + (force ? "?force=1" : ""), {cache:"no-store"})
+    .then(r=>r.json())
+    .then(j=>{ if(j && j.items && j.items.length) paintBigboard(j.items); })
+    .catch(()=>{ /* 接口不可达：保留快照兜底 */ });
+}
 function renderIdx(){
+  loadBigboard();   // 先发请求，兜底照常铺，取到后再覆盖
   if(!D || !D.indices){ $("#idxRow").innerHTML="<div class='src-note'>指数快照暂缺</div>"; return; }
+  if(_bbLoaded) return;
   const order=["上证指数","深证成指","创业板指","沪深300","科创50","北证50"];
   $("#idxRow").innerHTML = order.map(n=>{
     const [v,c]=D.indices[n];
@@ -919,6 +947,7 @@ function _inTrading(){
 }
 
 function refreshLive(){
+  loadBigboard(true);   // 点 ⟳ 时一并刷新大盘概览 15 标的
   const ctrl=new AbortController();
   const t=setTimeout(()=>ctrl.abort(),8000);
   $("#liveTag").textContent="● 刷新中…";
@@ -1015,7 +1044,7 @@ function updateFreshFlag(){
   } else { el.innerHTML=""; el.style.display="none"; }
 }
 function fillDateTags(){
-  $("#idxTag").textContent = D.today.slice(5)+" 收盘 · 东方财富";
+  if(!_bbLoaded) $("#idxTag").textContent = D.today.slice(5)+" 收盘 · 东方财富";
   $("#styleTag").textContent = D.today.slice(5)+" 收盘 · 巨潮风格指数";
 }
 /* 渲染整体包裹：任一子模块缺字段也不致整页崩溃（缺的字段由内置兜底补齐） */

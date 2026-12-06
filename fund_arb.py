@@ -192,6 +192,75 @@ def _sector_snapshot_fallback(target):
         return {"ok": False, "error": "fallback: " + str(e)}
 
 
+# ── ① 大盘概览：15 个跨市场标的（A股宽基ETF + 黄金/原油 + 美股/韩股ETF）──
+# 口径说明：A股与美韩用「场内 ETF 价格」作代理（与用户原看板一致，价格即买卖参考），
+# 指数点位类（标普500/纳指100）与商品类（黄金/布油）取期货或指数本身。
+_BIGBOARD_ITEMS = [
+    ("迷你黄金", "hf_GC"), ("上证50", "sh510050"), ("黄金", "sh518880"),
+    ("科创50", "sh588000"), ("沪深300", "sh510300"), ("标普500", "us.INX"),
+    ("恒生科技", "sh513180"), ("布油连续", "hf_OIL"), ("标普油气", "sz159518"),
+    ("纳指100", "usNDX"), ("中证500", "sh510500"), ("日经ETF", "sh513520"),
+    ("中证1000", "sh512100"), ("创业板", "sz159915"), ("韩国ETF", "usEWY"),
+]
+_BIGBOARD_CACHE = {"ts": 0.0, "payload": None}
+_UA_BIGBOARD = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
+                "(KHTML, like Gecko) Chrome/122.0 Safari/537.36")
+
+
+def _bigboard_payload(force=False):
+    """大盘概览 15 标的：腾讯行情一次取全，按涨跌幅降序返回。60 秒缓存。"""
+    now = time.time()
+    if not force and _BIGBOARD_CACHE["payload"] and now - _BIGBOARD_CACHE["ts"] < 60:
+        return _BIGBOARD_CACHE["payload"]
+    payload = {"ok": False, "items": [], "source": "腾讯行情(qt.gtimg.cn)"}
+    try:
+        url = "https://qt.gtimg.cn/q=" + ",".join(c for _, c in _BIGBOARD_ITEMS)
+        req = urllib.request.Request(url, headers={"User-Agent": _UA_BIGBOARD,
+                                                   "Referer": "https://gu.qq.com/"})
+        with urllib.request.urlopen(req, timeout=8 if CLOUD_MODE else 10) as r:
+            raw = r.read().decode("gbk", "replace")
+        got = {}
+        for seg in raw.split(";"):
+            seg = seg.strip()
+            if not seg or "=" not in seg:
+                continue
+            key, val = seg.split("=", 1)
+            code = key.strip()
+            if code.startswith("v_"):
+                code = code[2:]
+            f = val.strip().strip('"').split("~")
+            try:
+                if code.startswith("hf_"):
+                    # hf_ 系列（外盘期货/现货）用逗号分隔：f[0]=最新价 f[1]=涨跌幅%
+                    f = val.strip().strip('"').split(",")
+                    if len(f) < 2:
+                        continue
+                    got[code] = (float(f[0]), float(f[1]))
+                else:
+                    # 常规行情：f[1]=名称 f[3]=最新价 f[32]=涨跌幅%
+                    if len(f) < 33:
+                        continue
+                    got[code] = (float(f[3]), float(f[32]))
+            except (TypeError, ValueError):
+                continue
+        items = []
+        for name, code in _BIGBOARD_ITEMS:
+            if code in got:
+                v, c = got[code]
+                items.append({"n": name, "code": code, "v": v, "c": round(c, 2)})
+        if items:
+            items.sort(key=lambda x: x["c"], reverse=True)
+            payload = {"ok": True, "count": len(items),
+                       "source": "腾讯行情(qt.gtimg.cn) · 按涨幅排序",
+                       "ts": bj_now().strftime("%Y-%m-%d %H:%M"), "items": items}
+    except Exception as e:
+        payload = {"ok": False, "error": str(e), "items": [], "source": "腾讯行情(qt.gtimg.cn)"}
+    if payload.get("ok"):
+        _BIGBOARD_CACHE["ts"] = now
+        _BIGBOARD_CACHE["payload"] = payload
+    return payload
+
+
 def _ensure_sector_snapshot_fresh(force=False):
     """快照落后于最近【已收盘】交易日时自动补更；已是最新则跳过。
 
@@ -5401,6 +5470,11 @@ class Handler(BaseHTTPRequestHandler):
             return
         if parsed.path == "/api/sector_live":
             self._send(200, json.dumps(self._sector_live_payload(), ensure_ascii=False), "application/json; charset=utf-8")
+            return
+        if parsed.path == "/api/bigboard":
+            _f = parse_qs(parsed.query).get("force", ["0"])[0] in ("1", "true")
+            self._send(200, json.dumps(_bigboard_payload(_f), ensure_ascii=False),
+                       "application/json; charset=utf-8")
             return
         if parsed.path == "/api/history":
             qs = parse_qs(parsed.query)
