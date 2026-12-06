@@ -41,7 +41,66 @@ import os
 import threading
 import statistics
 import collections
+import gc
 from fund_arb_tpl import (COMMON_CSS, PAGE_HTML, PAGE2_HTML, PAGE3_HTML, PAGE4_HTML, PAGE5_HTML, PAGE_XLJ_HTML, MANIFEST_JSON, ICON_SVG, ICON_PNG_192, ICON_PNG_512, SW_JS)
+
+# ===== 内存保护：Render 免费版 512MB，ThreadingHTTPServer 每请求一线程，
+# 多个重接口（/api/top、/api/ranking、/api/pivot、/api/cb）并发全市场扫描会各自
+# 持有大对象导致 OOM 自动重启。此处用信号量限制「重计算接口」并发数，超限快速返回
+# 503 让前端稍后重试，而不是无限堆线程把内存撑爆。 =====
+_HEAVY_API_SEM = threading.BoundedSemaphore(int(os.environ.get("FUND_ARB_MAX_HEAVY", "2")))
+_HEAVY_API_PATHS = ("/api/top", "/api/ranking", "/api/pivot", "/api/cb", "/api/fish_model", "/api/data")
+
+
+def _trim_cache(cache, max_entries, drop=None):
+    """简单 LRU 淘汰：字典按插入顺序，超限时丢最旧的若干项（drop 可自定义清理钩子）。"""
+    if len(cache) <= max_entries:
+        return
+    n = len(cache) - max_entries
+    for k in list(cache.keys())[:n]:
+        try:
+            if drop:
+                drop(k, cache[k])
+            del cache[k]
+        except Exception:
+            pass
+
+
+def _rss_mb():
+    """当前进程常驻内存 MB（Linux/Render: ru_maxrss 单位 KB；Windows: 单位字节）。"""
+    try:
+        import resource
+        v = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
+        return v / 1024.0 if os.name != "nt" else v / 1024.0 / 1024.0
+    except Exception:
+        return 0.0
+
+
+def _mem_guard_loop():
+    """内存看门狗：每 30s 检查 RSS，超过阈值强制 gc + 收缩无上限缓存。
+    Render 免费 512MB，阈值默认 380MB 留出峰值余量；只在云平台启用。"""
+    threshold = float(os.environ.get("FUND_ARB_MEM_MB", "380"))
+    while True:
+        time.sleep(30)
+        try:
+            rss = _rss_mb()
+            if rss and rss >= threshold:
+                print(f"    [内存看门狗] RSS={rss:.0f}MB ≥ {threshold:.0f}MB，强制 gc + 收缩缓存")
+                gc.collect()
+                try:
+                    with _FINFO_LOCK:
+                        _trim_cache(_FINFO_CACHE, 200)
+                except Exception:
+                    pass
+                try:
+                    if hasattr(Handler, "_API_CACHE"):
+                        with Handler._API_CACHE_LOCK:
+                            _trim_cache(Handler._API_CACHE, max(20, Handler._API_CACHE_MAX // 2))
+                except Exception:
+                    pass
+                gc.collect()
+        except Exception as e:
+            print(f"    [内存看门狗] 异常: {e}")
 
 # 导出表格/图片浮动条（来源：公众号 航城大叔），在线页面统一注入
 EXPORT_BAR_HTML = ""
@@ -1823,6 +1882,7 @@ def _cached_finfo(func_name, code, producer):
     val = producer()
     with _FINFO_LOCK:
         _FINFO_CACHE[key] = (now, val)
+        _trim_cache(_FINFO_CACHE, 800)   # 基金信息缓存上限，防全市场扫描后无限增长
     return val
 
 
@@ -2360,7 +2420,14 @@ def compute(code, days=30, display_days=None, start="", end="", underlying=None,
     # 汇率补全，使今日行能算出估算净值（净值标记为「待公布」）。官方净值公布后该日期会自动
     # 出现正式行，不会重复。仅对「有标的」的基金生效（无标的国内基金无盘中锚点，保持原样）。
     today = bj_now().strftime("%Y-%m-%d")
-    if und:
+    # 仅在【已开盘的交易时段】补今日行。旧实现不判断时段，周末/夜间/开盘前也会拿腾讯
+    # 返回的「上一交易日收盘价」写进 price_map[today]，制造「今天已有数据」的假象——
+    # 页面1表格首行日期=今天、数值=上一交易日收盘价（用户最在意的日期错位），且顶栏
+    # data_date 已跳过该占位行，导致「顶栏 12-04、表格首行 12-06」自相矛盾。
+    # 与 TOP/排行页（compute_top）的口径保持一致。
+    _bj = bj_now()
+    _mkt_open = _is_trading_day(_bj) and (_bj.hour > 9 or (_bj.hour == 9 and _bj.minute >= 30))
+    if und and _mkt_open:
         if today not in price_map:
             try:
                 _q = _fetch_lof_quotes_tencent([code])
@@ -3010,6 +3077,7 @@ def _hydrate_from_disk():
                 if k.startswith("top|"):
                     continue    # 跳过 TOP 榜旧缓存，强制重算（避免规模过滤修复前旧数据残留）
                 Handler._API_CACHE[k] = tuple(v) if isinstance(v, list) and len(v) == 2 else v
+            _trim_cache(Handler._API_CACHE, Handler._API_CACHE_MAX)
         if os.path.exists(CACHE_DATA_FILE):
             with open(CACHE_DATA_FILE, "r", encoding="utf-8") as f:
                 store = json.load(f)
@@ -4851,6 +4919,16 @@ class Handler(BaseHTTPRequestHandler):
     _RL_LIMIT = 200    # 每个时间窗口内最大请求数
     _RL_WINDOW = 60     # 窗口长度（秒）
 
+    def finish(self):
+        """每个请求结束必调（含异常/断连），统一释放重接口并发槽，避免泄漏。"""
+        try:
+            if getattr(self, "_heavy_slot", False):
+                _HEAVY_API_SEM.release()
+                self._heavy_slot = False
+        except Exception:
+            pass
+        return super().finish()
+
     def _client_ip(self):
         # 云平台（Render/Railway/CloudBase）请求经反向代理转发，self.client_address[0]
         # 是代理边缘 IP；取 X-Forwarded-For 首段才是真实访客，限流才不会误伤全体或失效。
@@ -4884,6 +4962,12 @@ class Handler(BaseHTTPRequestHandler):
     _API_CACHE_TTL = 120  # 秒（单基金 /api/data、/api/validate 日内变化快，缓存 2 分钟）
     _API_CACHE_TTL_RANK = 300  # 秒（排行官方溢价基于已公布净值，日内变化慢，缓存 5 分钟，延长热窗口）
     _API_CACHE_TTL_TOP = 600   # 秒（TOP 套利榜全市场扫描重，缓存 10 分钟）
+    _API_CACHE_MAX = int(os.environ.get("FUND_ARB_API_CACHE_MAX", "80"))  # 结果缓存条数上限，防 OOM
+
+    def _put_api_cache(self, key, value):
+        """写缓存并做条数上限淘汰（须持 _API_CACHE_LOCK 调用）。"""
+        self._API_CACHE[key] = value
+        _trim_cache(self._API_CACHE, self._API_CACHE_MAX)
 
     def _cached(self, key, ttl, producer):
         now = time.time()
@@ -4893,7 +4977,7 @@ class Handler(BaseHTTPRequestHandler):
                 return hit[1]
         val = producer()  # 在锁外执行重计算，避免阻塞其它请求
         with self._API_CACHE_LOCK:
-            self._API_CACHE[key] = (now + ttl, val)
+            self._put_api_cache(key, (now + ttl, val))
         return val
 
     def _refresh_async(self, key, ttl, producer):
@@ -4907,7 +4991,7 @@ class Handler(BaseHTTPRequestHandler):
                 val = producer()
                 now = time.time()
                 with self._API_CACHE_LOCK:
-                    self._API_CACHE[key] = (now + ttl, val)
+                    self._put_api_cache(key, (now + ttl, val))
                 _persist_api()
             except Exception as e:
                 print(f"    [缓存] 后台刷新失败 {key}: {e}")
@@ -4931,7 +5015,7 @@ class Handler(BaseHTTPRequestHandler):
             return stale_val, True                    # 先返回旧数据，前端可据此提示“刷新中”
         val = producer()                              # 真正冷启动：同步计算（不再后台刷新）
         with self._API_CACHE_LOCK:
-            self._API_CACHE[key] = (now + ttl, val)
+            self._put_api_cache(key, (now + ttl, val))
         _persist_api()
         return val, False
 
@@ -5133,6 +5217,15 @@ class Handler(BaseHTTPRequestHandler):
         if parsed.path.startswith("/api/") and not self._rate_ok():
             self._send(429, json.dumps({"error": "请求过于频繁，请稍后再试"}))
             return
+        # 重接口并发闸门：Render 512MB 下并发全市场扫描会 OOM。
+        # 拿不到信号量就快速 503（前端可重试），绝不无限堆线程。
+        self._heavy_slot = False
+        if parsed.path in _HEAVY_API_PATHS:
+            self._heavy_slot = _HEAVY_API_SEM.acquire(blocking=True, timeout=20)
+            if not self._heavy_slot:
+                self._send(503, json.dumps({"error": "服务器繁忙，请稍后重试",
+                                            "_heavy": True}, ensure_ascii=False))
+                return
         if parsed.path == "/favicon.ico":
             # 浏览器默认会试探 /favicon.ico；之前返回 404 污染控制台。统一指向站点图标。
             self.send_response(302)
@@ -5368,8 +5461,8 @@ class Handler(BaseHTTPRequestHandler):
                     out = compute_top_arbitrage(_date, threshold, dgate, 20)
                     out = dict(out); out["stale"] = False; out["forced"] = True
                     with self._API_CACHE_LOCK:
-                        self._API_CACHE[f"top|{_date}|{threshold}|{dgate}"] = (
-                            time.time() + Handler._API_CACHE_TTL_TOP, out)
+                        self._put_api_cache(f"top|{_date}|{threshold}|{dgate}", (
+                            time.time() + Handler._API_CACHE_TTL_TOP, out))
                     self._send(200, json.dumps(out, ensure_ascii=False))
                 except Exception as e:
                     self._send(200, json.dumps({"error": str(e), "date": _date}, ensure_ascii=False))
@@ -5432,7 +5525,7 @@ class Handler(BaseHTTPRequestHandler):
                     data = compute(code, display_days=days, start=start, end=end, underlying=underlying, threshold=threshold, mode=mode)
                     data = dict(data); data["error"] = None; data["stale"] = False; data["forced"] = True
                     with self._API_CACHE_LOCK:
-                        self._API_CACHE[cache_key] = (time.time() + Handler._API_CACHE_TTL, data)
+                        self._put_api_cache(cache_key, (time.time() + Handler._API_CACHE_TTL, data))
                 else:
                     data, stale = self._cached_or_stale(cache_key, Handler._API_CACHE_TTL,
                                         lambda: compute(code, display_days=days, start=start, end=end, underlying=underlying, threshold=threshold, mode=mode))
@@ -6953,6 +7046,7 @@ def main():
                     _d = datetime.now().strftime("%Y-%m-%d")
                     Handler._API_CACHE[f"rank|{_d}|1.5|{','.join(RANKING_WATCHLIST)}"] = (
                         time.time() + Handler._API_CACHE_TTL_RANK, compute_ranking(RANKING_WATCHLIST))
+                    _trim_cache(Handler._API_CACHE, Handler._API_CACHE_MAX)
                     _persist_api()
                 except Exception:
                     pass
@@ -6971,6 +7065,7 @@ def main():
                     Handler._API_CACHE[f"top|{_d}|1.5|-2.0"] = (
                         time.time() + Handler._API_CACHE_TTL_TOP,
                         compute_top_arbitrage(_d, 1.5, -2.0))
+                    _trim_cache(Handler._API_CACHE, Handler._API_CACHE_MAX)
                     _persist_api()
                 except Exception:
                     pass
@@ -6980,6 +7075,10 @@ def main():
             # 本地每 60s 刷新（UI 追求实时）；云平台放宽到 300s，避免从单一出口 IP 高频打外部行情源被限流
             time.sleep(60 if host == '127.0.0.1' else 300)
     _threading.Thread(target=_prewarm_loop, daemon=True).start()
+    # 内存看门狗：云端（有 PORT）强制启用；本地可选。定期 gc + 收缩缓存，防 Render 512MB OOM。
+    if env_port or os.environ.get("FUND_ARB_MEM_GUARD"):
+        _threading.Thread(target=_mem_guard_loop, daemon=True).start()
+        print(f"  内存看门狗已启用（阈值 {os.environ.get('FUND_ARB_MEM_MB', '380')}MB）")
     # 飞书定时推送（仅当配置了 FEISHU_WEBHOOK_URL 才启用，避免无谓的每日全量扫描）
     # 云端自推：WorkBuddy 关闭时也能推；与 WorkBuddy 自动化通过 /api/push/lock 共用每日锁，避免双推。
     if os.environ.get("FEISHU_WEBHOOK_URL"):
