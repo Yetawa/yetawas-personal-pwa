@@ -151,10 +151,12 @@ def _sector_snapshot_fallback(target):
         days = dict(prev.get("days") or {})
         dt = datetime.strptime(target, "%Y-%m-%d")
         wd = ["周一", "周二", "周三", "周四", "周五", "周六", "周日"]
+        _fields = ("chg", "main", "chg_d5", "chg_d20", "main_d5")
         days[target] = {
             "label": dt.strftime("%m-%d") + " " + wd[dt.weekday()],
             "source": "腾讯行业排行(pt/getRank) 最近收盘 · 主力净流入=zljlr",
-            "industries": {k: {"chg": v.get("chg"), "main": v.get("main")}
+            "industries": {k: {f: v.get(f) for f in _fields
+                               if f in ("chg", "main") or isinstance(v.get(f), (int, float))}
                            for k, v in ind.items()},
         }
         keep = sorted(days.keys(), reverse=True)[:5]
@@ -5255,7 +5257,17 @@ class Handler(BaseHTTPRequestHandler):
                     main = float(x.get("zljlr")) / 1e4  # 万元 -> 亿元
                 except (TypeError, ValueError):
                     continue
-                ind[name] = {"chg": round(chg, 2), "main": round(main, 2)}
+                rec = {"chg": round(chg, 2), "main": round(main, 2)}
+                # 源口径的 5/20 日累计：历史日K被墙时，靠它给出「真实近5日累计」，
+                # 避免把稀疏快照相加（会漏掉中间交易日）当成 5 日累计。
+                for sk, dk in (("zdf_d5", "chg_d5"), ("zdf_d20", "chg_d20"),
+                               ("zljlr_d5", "main_d5")):
+                    try:
+                        _v = float(x.get(sk))
+                    except (TypeError, ValueError):
+                        continue
+                    rec[dk] = round(_v / 1e4, 2) if dk == "main_d5" else round(_v, 2)
+                ind[name] = rec
             if len(ind) >= 10:
                 now_bj = datetime.now()
                 live_date = now_bj.strftime("%Y-%m-%d") if _is_trading_day(now_bj) else None
