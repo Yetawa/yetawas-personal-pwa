@@ -113,6 +113,11 @@ def _mem_guard_loop():
 _SECTOR_DIR = os.path.dirname(os.path.abspath(__file__))
 _SECTOR_SNAP_FILE = os.path.join(_SECTOR_DIR, "sector_data.json")
 _SECTOR_GEN_SCRIPT = os.path.join(_SECTOR_DIR, "gen_sector_data.py")
+# 访问即补更开关（默认开）：Render 免费版休眠会停后台线程，靠「有访问就自检」兜住时效。
+# 设 FUND_ARB_NO_SECTOR_AUTO=1 可整体关闭；FUND_ARB_NO_SECTOR_ONDEMAND=1 只关按需补更。
+_SECTOR_AUTO_ON_DEMAND = os.environ.get("FUND_ARB_NO_SECTOR_ONDEMAND") != "1"
+_SECTOR_REFRESH_LOCK = threading.Lock()
+_SECTOR_REFRESHING = {"on": False}
 
 
 def _sector_snapshot_today():
@@ -5405,6 +5410,26 @@ class Handler(BaseHTTPRequestHandler):
             return
         if parsed.path == "/sector_data.json":
             _fp = os.path.join(os.path.dirname(os.path.abspath(__file__)), "sector_data.json")
+            # 访问即触发补更：Render 免费版休眠会停掉后台线程，仅在空闲时轮询不足以保证
+            # 收盘后及时更新。这里在「快照落后于最近已收盘交易日」时异步补一次（不阻塞本次响应）。
+            if _SECTOR_AUTO_ON_DEMAND:
+                try:
+                    if (_sector_snapshot_today() or "") < _last_closed_trading_day():
+                        with _SECTOR_REFRESH_LOCK:
+                            if not _SECTOR_REFRESHING["on"]:
+                                _SECTOR_REFRESHING["on"] = True
+
+                                def _bg_refresh():
+                                    try:
+                                        _ensure_sector_snapshot_fresh()
+                                    except Exception as _e:
+                                        print(f"    [行业快照] 按需补更失败: {_e}")
+                                    finally:
+                                        _SECTOR_REFRESHING["on"] = False
+
+                                threading.Thread(target=_bg_refresh, daemon=True).start()
+                except Exception:
+                    pass
             try:
                 with open(_fp, encoding="utf-8") as _f:
                     self._send(200, _f.read(), "application/json; charset=utf-8")
