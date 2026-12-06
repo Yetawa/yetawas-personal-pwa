@@ -1048,6 +1048,7 @@ function safeRender(){
     } catch(e){ /* 该源不可达，换下一个 */ }
   }
   curDay = D.today;
+  { const _ds = $("#datestr"); if(_ds) _ds.textContent = D.today || "—"; }  // 顶部「数据日期」以前常年显示“—”
   safeRender();
   bindMetricBar();
   bindStyleRange();
