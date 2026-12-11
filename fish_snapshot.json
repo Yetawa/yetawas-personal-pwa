@@ -1,206 +1,206 @@
 {
- "date": "2026-12-10",
- "ts": "2026-12-10 15:31",
+ "date": "2026-12-11",
+ "ts": "2026-12-11 15:31",
  "items": {
   "sh512290": {
-   "price": 0.992,
-   "change": 0.51
+   "price": 0.989,
+   "change": -0.3
   },
   "sh512170": {
-   "price": 0.338,
-   "change": 1.81
+   "price": 0.339,
+   "change": 0.3
   },
   "sh513500": {
-   "price": 2.546,
-   "change": 0.0
+   "price": 2.528,
+   "change": -0.71
   },
   "sh516010": {
-   "price": 0.919,
-   "change": 2.45
+   "price": 0.926,
+   "change": 0.76
   },
   "sh515650": {
-   "price": 1.203,
-   "change": 1.6
+   "price": 1.213,
+   "change": 0.83
   },
   "sh515220": {
-   "price": 1.174,
-   "change": 0.51
+   "price": 1.179,
+   "change": 0.43
   },
   "sh513100": {
-   "price": 2.107,
-   "change": 0.14
+   "price": 2.055,
+   "change": -2.47
   },
   "sh513580": {
-   "price": 0.442,
-   "change": 1.38
+   "price": 0.441,
+   "change": -0.23
   },
   "sh516510": {
-   "price": 1.444,
-   "change": -0.07
+   "price": 1.402,
+   "change": -2.91
   },
   "sh512980": {
-   "price": 0.76,
-   "change": 1.47
+   "price": 0.759,
+   "change": -0.13
   },
   "sh512690": {
-   "price": 0.485,
-   "change": 2.75
+   "price": 0.482,
+   "change": -0.62
   },
   "sh518880": {
-   "price": 7.709,
-   "change": 0.71
+   "price": 7.473,
+   "change": -3.06
   },
   "sh588190": {
-   "price": 1.342,
-   "change": 0.68
+   "price": 1.319,
+   "change": -1.71
   },
   "sz159647": {
-   "price": 0.908,
-   "change": 1.57
+   "price": 0.904,
+   "change": -0.44
   },
   "sh515170": {
    "price": 0.525,
-   "change": 2.14
-  },
-  "sh512400": {
-   "price": 1.343,
-   "change": 1.21
-  },
-  "sh515230": {
-   "price": 0.651,
    "change": 0.0
   },
+  "sh512400": {
+   "price": 1.316,
+   "change": -2.01
+  },
+  "sh515230": {
+   "price": 0.635,
+   "change": -2.46
+  },
   "sz159985": {
-   "price": 2.254,
-   "change": 1.08
+   "price": 2.208,
+   "change": -2.04
   },
   "sh512720": {
-   "price": 1.022,
-   "change": 0.39
+   "price": 0.99,
+   "change": -3.13
   },
   "sh563200": {
-   "price": 1.304,
-   "change": 1.88
+   "price": 1.307,
+   "change": 0.23
   },
   "sh512200": {
-   "price": 1.089,
-   "change": 1.97
+   "price": 1.084,
+   "change": -0.46
   },
   "sh515080": {
-   "price": 1.562,
-   "change": 0.32
+   "price": 1.56,
+   "change": -0.13
   },
   "sh512800": {
-   "price": 0.901,
-   "change": 0.45
+   "price": 0.902,
+   "change": 0.11
   },
   "sh512100": {
-   "price": 2.518,
-   "change": 1.08
+   "price": 2.503,
+   "change": -0.6
   },
   "sh516780": {
-   "price": 0.665,
-   "change": 1.22
+   "price": 0.658,
+   "change": -1.05
   },
   "sh512890": {
    "price": 1.245,
-   "change": 0.4
+   "change": 0.0
   },
   "sh510050": {
-   "price": 2.892,
-   "change": 0.03
+   "price": 2.87,
+   "change": -0.76
   },
   "sz159996": {
-   "price": 1.421,
-   "change": 0.78
+   "price": 1.446,
+   "change": 1.76
   },
   "sh516020": {
-   "price": 0.699,
-   "change": 0.72
+   "price": 0.697,
+   "change": -0.29
   },
   "sh512880": {
-   "price": 0.973,
-   "change": 0.72
+   "price": 0.966,
+   "change": -0.72
   },
   "sh510500": {
-   "price": 6.6,
-   "change": 1.04
+   "price": 6.533,
+   "change": -1.02
   },
   "sh513130": {
-   "price": 0.44,
-   "change": 1.62
+   "price": 0.438,
+   "change": -0.45
   },
   "sh510300": {
-   "price": 4.093,
-   "change": 0.59
+   "price": 4.067,
+   "change": -0.64
   },
   "sh513050": {
-   "price": 0.88,
-   "change": 0.92
+   "price": 0.874,
+   "change": -0.68
   },
   "sh512660": {
-   "price": 0.97,
-   "change": 0.21
+   "price": 0.954,
+   "change": -1.65
   },
   "sh562320": {
-   "price": 1.366,
+   "price": 1.365,
    "change": -0.07
   },
   "sz159949": {
-   "price": 1.034,
-   "change": 1.27
+   "price": 1.026,
+   "change": -0.77
   },
   "sh515030": {
-   "price": 1.21,
-   "change": 1.17
+   "price": 1.211,
+   "change": 0.08
   },
   "sh516160": {
-   "price": 1.834,
-   "change": 0.88
+   "price": 1.822,
+   "change": -0.65
   },
   "sh515880": {
-   "price": 0.409,
-   "change": 1.24
+   "price": 0.402,
+   "change": -1.71
   },
   "sh515050": {
-   "price": 0.633,
-   "change": 1.12
+   "price": 0.619,
+   "change": -2.21
   },
   "sh561910": {
-   "price": 0.521,
-   "change": 1.17
+   "price": 0.52,
+   "change": -0.19
   },
   "sh562500": {
-   "price": 0.86,
-   "change": 0.47
+   "price": 0.861,
+   "change": 0.12
   },
   "sz159967": {
-   "price": 0.472,
-   "change": 2.39
+   "price": 0.467,
+   "change": -1.06
   },
   "sh588000": {
-   "price": 1.47,
-   "change": 0.48
+   "price": 1.427,
+   "change": -2.93
   },
   "sh515790": {
-   "price": 0.652,
-   "change": 0.77
+   "price": 0.644,
+   "change": -1.23
   },
   "sh512760": {
-   "price": 0.898,
-   "change": 0.9
+   "price": 0.867,
+   "change": -3.45
   },
   "sh512480": {
-   "price": 0.835,
-   "change": 0.97
+   "price": 0.807,
+   "change": -3.35
   },
   "sh515980": {
-   "price": 0.793,
-   "change": 0.89
+   "price": 0.773,
+   "change": -2.52
   },
   "sh513030": {
-   "price": 1.721,
-   "change": 0.53
+   "price": 1.666,
+   "change": -3.2
   }
  }
 }
